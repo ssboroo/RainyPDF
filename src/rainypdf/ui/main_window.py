@@ -121,7 +121,7 @@ class MainWindow(QMainWindow):
   if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
   if self.session.dirty:return self.message('Маягт засахаас өмнө одоогийн өөрчлөлтөө хадгална уу.',True)
   if self.session.read_only_signed:return self.message('Тоон гарын үсэгтэй PDF-ийн эх хувийг өөрчлөхгүй. Эх баримтын гарын үсгийг хүчингүй болгохгүйн тулд маягт засахыг хориглолоо.',True)
-  from rainypdf.engine.forms import list_fields,create_text_field,set_field_value
+  from rainypdf.engine.forms import list_fields,create_text_field,create_checkbox_field,create_choice_field,set_field_value
   source=self.session.source
   target,_=QFileDialog.getSaveFileName(self,'Маягтын хуулбар хадгалах',str(source.with_name(source.stem+'-form.pdf')),'PDF (*.pdf)')
   if not target:return
@@ -131,23 +131,35 @@ class MainWindow(QMainWindow):
   if target.suffix.lower()!='.pdf':target=target.with_suffix('.pdf')
   shutil.copy2(source,target)
   fields=list_fields(target)
-  choices=['Шинэ текстэн талбар үүсгэх']+[f"{f['name']} · {f['type']} · {f['value']}" for f in fields]
+  actions=['Шинэ текстэн талбар','Шинэ checkbox','Шинэ dropdown']
+  choices=actions+[f"{f['name']} · {f['type']} · {f['value']}" for f in fields]
   selected,ok=QInputDialog.getItem(self,'PDF маягт','Үйлдэл / талбар сонгох',choices,0,False)
   if not ok:return
-  if selected==choices[0]:
+  if selected in actions:
    name,ok=QInputDialog.getText(self,'Шинэ талбар','Талбарын нэр:')
    if not ok or not name.strip():return
-   page,ok=QInputDialog.getInt(self,'Хуудас','Хуудасны дугаар:',self.page+1,1, self.page_count)
+   page,ok=QInputDialog.getInt(self,'Хуудас','Хуудасны дугаар:',self.page+1,1,self.page_count)
    if not ok:return
    rect_text,ok=QInputDialog.getText(self,'Талбарын байрлал','PDF координат x0,y0,x1,y1:',text='72,100,300,130')
    if not ok:return
    try:rect=[float(v.strip()) for v in rect_text.split(',')]
    except ValueError:raise ValueError('Координатыг дөрвөн тоогоор оруулна уу.')
    if len(rect)!=4:raise ValueError('Координатыг дөрвөн тоогоор оруулна уу.')
-   create_text_field(target,name,page-1,rect)
+   if selected==actions[0]:create_text_field(target,name,page-1,rect)
+   elif selected==actions[1]:create_checkbox_field(target,name,page-1,rect)
+   else:
+    options_text,ok=QInputDialog.getText(self,'Dropdown сонголтууд','Таслалаар тусгаарласан сонголтууд:',text='Тийм,Үгүй')
+    if not ok:return
+    options=[item.strip() for item in options_text.split(',') if item.strip()]
+    create_choice_field(target,name,page-1,rect,options)
   else:
-   field=fields[choices.index(selected)-1]
-   value,ok=QInputDialog.getText(self,'Маягт бөглөх',field['name'],text=str(field['value'] or ''))
+   field=fields[choices.index(selected)-len(actions)]
+   if field['button_states']:
+    value,ok=QInputDialog.getItem(self,'Checkbox төлөв',field['name'],field['button_states'],0,False)
+   elif field['choices']:
+    value,ok=QInputDialog.getItem(self,'Dropdown сонголт',field['name'],field['choices'],0,False)
+   else:
+    value,ok=QInputDialog.getText(self,'Маягт бөглөх',field['name'],text=str(field['value'] or ''))
    if not ok:return
    set_field_value(target,field['name'],value)
   self.open_document(target)
