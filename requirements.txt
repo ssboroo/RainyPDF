@@ -8,4 +8,4 @@ numpy==2.3.5
 psutil==7.0.0
 
 # Certificate-backed PDF signatures
-pyHanko>=0.25,<0.33
+pyHanko==0.32.0
