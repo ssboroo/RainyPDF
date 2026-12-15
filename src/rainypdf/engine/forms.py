@@ -155,7 +155,7 @@ def set_field_value(path, name, value):
         if len(matches) != 1:
             raise ValueError("Давхардсан талбарын нэртэй PDF байна.")
         page, widget = matches[0]
-        if widget.field_type == fitz.PDF_WIDGET_TYPE_BUTTON:
+        if widget.field_type in (fitz.PDF_WIDGET_TYPE_BUTTON, fitz.PDF_WIDGET_TYPE_CHECKBOX, fitz.PDF_WIDGET_TYPE_RADIOBUTTON):
             allowed = set((widget.button_states() or {}).get('normal', []))
             if str(value) not in allowed:
                 raise ValueError('Checkbox-ийн төлөв буруу.')
