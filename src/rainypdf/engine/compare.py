@@ -18,15 +18,16 @@ def compare_documents(left_path, right_path, visual_threshold=0.001):
     pages = []
     changed = []
     with fitz.open(left_path) as left, fitz.open(right_path) as right:
-        total = max(left.page_count, right.page_count)
+        left_count, right_count = left.page_count, right.page_count
+        total = max(left_count, right_count)
         for index in range(total):
-            if index >= left.page_count:
+            if index >= left_count:
                 pages.append({"page": index + 1, "status": "added",
                               "text_changed": True, "visual_difference": 1.0,
                               "diff": []})
                 changed.append(index + 1)
                 continue
-            if index >= right.page_count:
+            if index >= right_count:
                 pages.append({"page": index + 1, "status": "removed",
                               "text_changed": True, "visual_difference": 1.0,
                               "diff": []})
@@ -53,5 +54,5 @@ def compare_documents(left_path, right_path, visual_threshold=0.001):
                           "text_changed": text_changed,
                           "visual_difference": round(ratio, 6),
                           "diff": diff[:500]})
-    return {"left_pages": left.page_count, "right_pages": right.page_count,
+    return {"left_pages": left_count, "right_pages": right_count,
             "changed_pages": changed, "pages": pages}
