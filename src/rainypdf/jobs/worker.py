@@ -50,6 +50,12 @@ def worker_main(request,workspace):
   elif kind=='raster':
    from rainypdf.conversion.images import pdf_to_images
    pdf_to_images(s,o,dest)
+  elif kind=='compare':
+   from rainypdf.engine.compare import compare_documents
+   result_data={'comparison':compare_documents(o['left'],o['right'],o.get('visual_threshold',0.001))}
+  elif kind=='batch_compress':
+   from rainypdf.engine.batch import batch_compress
+   result_data={'batch_results':batch_compress(o['sources'],o['output_dir'])}
   elif kind=='merge':
    from rainypdf.engine.pages import merge
    merge(o['sources'],dest)
