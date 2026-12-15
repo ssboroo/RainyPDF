@@ -11,6 +11,7 @@ class SessionSnapshot:
  data:bytes=field(repr=False)
  commands:tuple[Command,...]=()
  generation:int=0
+ read_only_signed:bool=False
 @dataclass(frozen=True)
 class JobRequest:
  id:str

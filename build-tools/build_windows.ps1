@@ -11,7 +11,7 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 python -m pytest -q
 Check 'Tests'
 Remove-Item Env:QT_QPA_PLATFORM
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name RainyPDF --paths src --collect-data rainypdf --collect-all pymupdf --icon src/rainypdf/assets/rainypdf.ico build-tools/entry.py
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name RainyPDF --paths src --collect-data rainypdf --collect-all pymupdf --collect-all pyhanko --collect-all pyhanko_certvalidator --icon src/rainypdf/assets/rainypdf.ico build-tools/entry.py
 Check 'PyInstaller'
 python build-tools/collect_licenses.py dist/RainyPDF/licenses
 Check 'Third-party licenses'
