@@ -84,3 +84,41 @@ def test_accessibility_preflight_does_not_claim_conformance(tmp_path):
     assert "PDF/UA" in report["notice"]
     missing = validate_pdfa(path, executable=None)
     assert missing["conforms"] is None
+
+
+def test_certificate_signature_roundtrip_and_read_only_open(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import NameOID
+    from rainypdf.engine.signature import sign_pdf, validate_signatures
+
+    source = make_pdf(tmp_path / "unsigned.pdf")
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "RAINY PDF Test")])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject).issuer_name(subject).public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=2))
+        .sign(key, hashes.SHA256())
+    )
+    pfx = tmp_path / "test.p12"
+    pfx.write_bytes(pkcs12.serialize_key_and_certificates(
+        b"rainy-test", key, certificate, None,
+        serialization.BestAvailableEncryption(b"test-password"),
+    ))
+    signed = sign_pdf(source, tmp_path / "signed.pdf", pfx, "test-password")
+    signatures = validate_signatures(signed)
+    assert len(signatures) == 1
+    assert signatures[0]["intact"] is True
+    session = DocumentSession.open(signed)
+    assert session.read_only_signed is True
+    with pytest.raises(ValueError, match="гарын үсэгтэй"):
+        session.apply(__import__("rainypdf.domain.types", fromlist=["Command"]).Command(
+            "rotate", session.page_ids[0], {"angle": 90}
+        ))
