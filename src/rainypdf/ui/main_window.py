@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
  def forms_dialog(self):
   if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
   if self.session.dirty:return self.message('Маягт засахаас өмнө одоогийн өөрчлөлтөө хадгална уу.',True)
+  if self.session.read_only_signed:return self.message('Тоон гарын үсэгтэй PDF-ийн эх хувийг өөрчлөхгүй. Эх баримтын гарын үсгийг хүчингүй болгохгүйн тулд маягт засахыг хориглолоо.',True)
   from rainypdf.engine.forms import list_fields,create_text_field,set_field_value
   source=self.session.source
   target,_=QFileDialog.getSaveFileName(self,'Маягтын хуулбар хадгалах',str(source.with_name(source.stem+'-form.pdf')),'PDF (*.pdf)')
