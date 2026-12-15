@@ -67,11 +67,58 @@ class MainWindow(QMainWindow):
   action(file_menu,'PDF нээх…',self.choose_open,'Ctrl+O');action(file_menu,'Шинэ хуулбар хадгалах…',self.save_as,'Ctrl+Shift+S',True);action(file_menu,'Хэвлэх / Урьдчилан харах',self.print_document,'Ctrl+P',True)
   action(file_menu,'PDF нэгтгэх…',self.merge_files);action(file_menu,'Сонгосон хуудас салгах…',self.split_pages,requires=True);action(file_menu,'Шахаж хадгалах…',lambda:self.convert_pdf('compress'),requires=True);action(file_menu,'Үнэмлэх / Цээж зураг…',self.layout_dialog)
   action(edit_menu,'Нэмсэн объект зөөх / устгах',self.overlay_dialog,requires=True)
+  action(edit_menu,'PDF маягт үүсгэх / бөглөх…',self.forms_dialog)
+  action(file_menu,'Хоёр PDF харьцуулах…',self.compare_dialog)
+  action(file_menu,'Олон PDF шахах…',self.batch_compress_dialog)
   self.undo_action=action(edit_menu,'Буцаах',self.undo,'Ctrl+Z',True);self.redo_action=action(edit_menu,'Дахин хийх',self.redo,'Ctrl+Y',True);action(edit_menu,'Сүүлийн файл жагсаалт арилгах',self.clear_recent)
   for title,fn,requires in [('Зураг → PDF',self.images_pdf,False),('PDF → Зураг',self.raster_export,True),('OCR · Хайдаг PDF',self.start_ocr,False),('OCR · Текст таних / засах',self.ocr_review,False),('PDF → Word',lambda:self.convert_pdf('docx'),True),('PDF → Excel',self.excel_export,True),('Word / Excel → PDF',self.office_pdf,False)]:action(convert,title,fn,requires=requires)
   action(help_menu,'Хэрэглэх заавар',self.help_dialog);action(help_menu,'Програмын тухай',lambda:QMessageBox.information(self,'RAINY PDF','RAINY PDF 0.1\nМонгол баримтын туслах\nНээлттэй эх код: github.com/ssboroo/RainyPDF\nAGPLv3 · Гуравдагч талын лицензийг багцаас үзнэ үү.'))
   toolbar=self.addToolBar('Үндсэн');toolbar.setMovable(False)
   for text,fn in [('Нээх',self.choose_open),('Хадгалах',self.save_as),('Буцаах',self.undo),('Дахин',self.redo),('OCR',self.start_ocr),('Word',lambda:self.convert_pdf('docx')),('Excel',self.excel_export),('Хэвлэх',self.print_document)]:toolbar.addAction(text).triggered.connect(fn)
+ def forms_dialog(self):
+  if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
+  if self.session.dirty:return self.message('Маягт засахаас өмнө одоогийн өөрчлөлтөө хадгална уу.',True)
+  from rainypdf.engine.forms import list_fields,create_text_field,set_field_value
+  source=self.session.source
+  target,_=QFileDialog.getSaveFileName(self,'Маягтын хуулбар хадгалах',str(source.with_name(source.stem+'-form.pdf')),'PDF (*.pdf)')
+  if not target:return
+  import shutil
+  target=Path(target)
+  if target.suffix.lower()!='.pdf':target=target.with_suffix('.pdf')
+  shutil.copy2(source,target)
+  fields=list_fields(target)
+  choices=['Шинэ текстэн талбар үүсгэх']+[f"{f['name']} · {f['type']} · {f['value']}" for f in fields]
+  selected,ok=QInputDialog.getItem(self,'PDF маягт','Үйлдэл / талбар сонгох',choices,0,False)
+  if not ok:return
+  if selected==choices[0]:
+   name,ok=QInputDialog.getText(self,'Шинэ талбар','Талбарын нэр:')
+   if not ok or not name.strip():return
+   page,ok=QInputDialog.getInt(self,'Хуудас','Хуудасны дугаар:',self.page+1,1, self.page_count)
+   if not ok:return
+   rect_text,ok=QInputDialog.getText(self,'Талбарын байрлал','PDF координат x0,y0,x1,y1:',text='72,100,300,130')
+   if not ok:return
+   try:rect=[float(v.strip()) for v in rect_text.split(',')]
+   except ValueError:raise ValueError('Координатыг дөрвөн тоогоор оруулна уу.')
+   if len(rect)!=4:raise ValueError('Координатыг дөрвөн тоогоор оруулна уу.')
+   create_text_field(target,name,page-1,rect)
+  else:
+   field=fields[choices.index(selected)-1]
+   value,ok=QInputDialog.getText(self,'Маягт бөглөх',field['name'],text=str(field['value'] or ''))
+   if not ok:return
+   set_field_value(target,field['name'],value)
+  self.open_document(target)
+  self.message('Маягтын хуулбар үүсгэлээ.')
+ def compare_dialog(self):
+  left,_=QFileDialog.getOpenFileName(self,'Эх PDF сонгох','','PDF (*.pdf)')
+  if not left:return
+  right,_=QFileDialog.getOpenFileName(self,'Харьцуулах PDF сонгох','','PDF (*.pdf)')
+  if not right:return
+  self.submit('compare',Path.home()/'rainypdf-comparison.json',{'left':left,'right':right},False)
+ def batch_compress_dialog(self):
+  sources,_=QFileDialog.getOpenFileNames(self,'Олон PDF сонгох','','PDF (*.pdf)')
+  if not sources:return
+  folder=QFileDialog.getExistingDirectory(self,'Шахсан файлууд хадгалах хавтас')
+  if folder:self.submit('batch_compress',Path(folder)/'batch-manifest.json',{'sources':sources,'output_dir':folder},False)
  def message(self,text,error=False):
   self.statusBar().showMessage(str(text),15000)
   if error:QMessageBox.warning(self,'RAINY PDF',str(text))
@@ -216,6 +263,10 @@ class MainWindow(QMainWindow):
     self.message(event.message+' '+str(event.output or ''))
     if preview and valid_context and event.output:QTimer.singleShot(0,lambda path=event.output:self.guard(lambda:self.open_document(path)))
     if event.data and valid_context:
+     if 'comparison' in event.data:
+      result=event.data['comparison'];self.message('Харьцуулалт дууслаа. Өөрчлөлттэй хуудас: '+(', '.join(map(str,result['changed_pages'])) if result['changed_pages'] else 'байхгүй'))
+     if 'batch_results' in event.data:
+      result=event.data['batch_results'];done=sum(1 for item in result if item['status']=='done');failed=len(result)-done;self.message(f'Багц шахалт: {done} амжилттай, {failed} алдаатай.')
      if 'tables' in event.data:QTimer.singleShot(0,lambda data=event.data:self.table_preview(data['tables']))
      if 'ocr_pages' in event.data:QTimer.singleShot(0,lambda data=event.data:self.ocr_text_preview(data['ocr_pages']))
    elif event.state=='error':self.message(event.message,True)
