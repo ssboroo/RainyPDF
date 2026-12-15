@@ -163,12 +163,12 @@ A feature is not complete because its button exists. It is complete only when:
 ## Implementation status (feature branch)
 
 Prototype code and desktop entry points have been added for:
-- Basic text AcroForm field creation and text/choice field filling.
+- Basic AcroForm text, checkbox and dropdown creation/filling with a desktop workflow.
 - PKCS#12 certificate-backed signing and signature integrity/validity inspection using pyHanko. Trust is not asserted without a configured trust framework.
 - Text and raster-based page comparison.
 - Background batch lossless compression.
 
-These prototypes have not yet passed the Windows CI run on this branch. They are not a declaration of Acrobat parity. Remaining work includes complete form widget types and form design UX, trusted certificate chain/OCSP/CRL/TSA integration, richer compare reports, broader batch actions, advanced object editing, PDF/A conversion/independent validation, PDF tagging/accessibility, threat-model review, performance profiling, and signed production installer/release verification.
+The first focused Windows test run passed 26 tests; a later branch update added checkbox/dropdown coverage and a full package/install workflow that must be re-run against the latest commit. They are not a declaration of Acrobat parity. Remaining work includes complete form widget types and form design UX, trusted certificate chain/OCSP/CRL/TSA integration, richer compare reports, broader batch actions, advanced object editing, PDF/A conversion/independent validation, PDF tagging/accessibility, threat-model review, performance profiling, and signed production installer/release verification.
 
 ## Immediate next implementation slice
 
