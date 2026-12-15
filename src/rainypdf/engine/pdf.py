@@ -62,9 +62,11 @@ class PdfEngine:
   except Exception:d.close();raise
  @staticmethod
  def materialize(snapshot):
+  if getattr(snapshot,'read_only_signed',False):raise ValueError('Тоон гарын үсэгтэй PDF-г өөрчлөх экспорт хийх боломжгүй.')
   with PdfEngine.document(snapshot) as d:return d.tobytes(garbage=4,deflate=True,clean=True)
  @staticmethod
  def export(snapshot,path,overwrite=False):
+  if getattr(snapshot,'read_only_signed',False):raise ValueError('Тоон гарын үсэгтэй PDF-г өөрчлөх экспорт хийх боломжгүй.')
   if Path(path).resolve()==snapshot.source.resolve():raise ValueError('Эх файлаа хадгална. Өөр нэр сонгоно уу.')
   return atomic_export(path,lambda p:p.write_bytes(PdfEngine.materialize(snapshot)),validate_pdf,overwrite)
  @staticmethod
