@@ -64,17 +64,47 @@ class MainWindow(QMainWindow):
    menu.addAction(a)
    if requires:self.document_actions.append(a)
    return a
-  action(file_menu,'PDF нээх…',self.choose_open,'Ctrl+O');action(file_menu,'Шинэ хуулбар хадгалах…',self.save_as,'Ctrl+Shift+S',True);action(file_menu,'Хэвлэх / Урьдчилан харах',self.print_document,'Ctrl+P',True)
+  action(file_menu,'PDF нээх…',self.choose_open,'Ctrl+O');self.save_action=action(file_menu,'Шинэ хуулбар хадгалах…',self.save_as,'Ctrl+Shift+S',True);action(file_menu,'Хэвлэх / Урьдчилан харах',self.print_document,'Ctrl+P',True)
   action(file_menu,'PDF нэгтгэх…',self.merge_files);action(file_menu,'Сонгосон хуудас салгах…',self.split_pages,requires=True);action(file_menu,'Шахаж хадгалах…',lambda:self.convert_pdf('compress'),requires=True);action(file_menu,'Үнэмлэх / Цээж зураг…',self.layout_dialog)
   action(edit_menu,'Нэмсэн объект зөөх / устгах',self.overlay_dialog,requires=True)
   action(edit_menu,'PDF маягт үүсгэх / бөглөх…',self.forms_dialog)
   action(file_menu,'Хоёр PDF харьцуулах…',self.compare_dialog)
+  action(file_menu,'Сертификатаар гарын үсэг зурах…',self.sign_current_document,requires=True)
+  action(file_menu,'Тоон гарын үсэг шалгах…',self.verify_signature_dialog)
   action(file_menu,'Олон PDF шахах…',self.batch_compress_dialog)
   self.undo_action=action(edit_menu,'Буцаах',self.undo,'Ctrl+Z',True);self.redo_action=action(edit_menu,'Дахин хийх',self.redo,'Ctrl+Y',True);action(edit_menu,'Сүүлийн файл жагсаалт арилгах',self.clear_recent)
   for title,fn,requires in [('Зураг → PDF',self.images_pdf,False),('PDF → Зураг',self.raster_export,True),('OCR · Хайдаг PDF',self.start_ocr,False),('OCR · Текст таних / засах',self.ocr_review,False),('PDF → Word',lambda:self.convert_pdf('docx'),True),('PDF → Excel',self.excel_export,True),('Word / Excel → PDF',self.office_pdf,False)]:action(convert,title,fn,requires=requires)
   action(help_menu,'Хэрэглэх заавар',self.help_dialog);action(help_menu,'Програмын тухай',lambda:QMessageBox.information(self,'RAINY PDF','RAINY PDF 0.1\nМонгол баримтын туслах\nНээлттэй эх код: github.com/ssboroo/RainyPDF\nAGPLv3 · Гуравдагч талын лицензийг багцаас үзнэ үү.'))
   toolbar=self.addToolBar('Үндсэн');toolbar.setMovable(False)
   for text,fn in [('Нээх',self.choose_open),('Хадгалах',self.save_as),('Буцаах',self.undo),('Дахин',self.redo),('OCR',self.start_ocr),('Word',lambda:self.convert_pdf('docx')),('Excel',self.excel_export),('Хэвлэх',self.print_document)]:toolbar.addAction(text).triggered.connect(fn)
+ def sign_current_document(self):
+  if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
+  if self.session.dirty:return self.message('Гарын үсэг зурахаас өмнө өөрчлөлтөө хадгална уу.',True)
+  if self.session.read_only_signed:return self.message('Энэ баримт аль хэдийн тоон гарын үсэгтэй. Шинэчлэн гарын үсэг зурах бол эх хувилбар ашиглана уу.',True)
+  certificate,_=QFileDialog.getOpenFileName(self,'PKCS#12 сертификат сонгох','','Certificate (*.p12 *.pfx)')
+  if not certificate:return
+  password,ok=QInputDialog.getText(self,'Сертификатын нууц үг','PFX нууц үг:',QLineEdit.EchoMode.Password)
+  if not ok:return
+  output,_=QFileDialog.getSaveFileName(self,'Гарын үсэгтэй хуулбар хадгалах',str(self.session.source.with_name(self.session.source.stem+'-signed.pdf')),'PDF (*.pdf)')
+  if not output:return
+  from rainypdf.engine.signature import sign_pdf
+  result=sign_pdf(self.session.source,output,certificate,password)
+  self.message('Тоон гарын үсэгтэй хуулбар үүсгэлээ: '+str(result))
+ def verify_signature_dialog(self):
+  if self.session and self.session.read_only_signed:path=self.session.source
+  else:
+   value,_=QFileDialog.getOpenFileName(self,'Гарын үсэг шалгах PDF сонгох','','PDF (*.pdf)')
+   if not value:return
+   path=Path(value)
+  from rainypdf.engine.signature import validate_signatures
+  results=validate_signatures(path)
+  if not results:
+   QMessageBox.information(self,'Тоон гарын үсэг','Энэ PDF-д илрүүлсэн сертификаттай гарын үсэг алга.')
+   return
+  lines=[]
+  for item in results:
+   lines.append(f"{item['field']}: integrity={'OK' if item['intact'] else 'FAIL'}, valid={'OK' if item['valid'] else 'FAIL'}, trusted={'YES' if item['trusted'] else 'UNKNOWN'}\\n{item['summary']}")
+  QMessageBox.information(self,'Тоон гарын үсгийн шалгалт','\\n\\n'.join(lines))
  def forms_dialog(self):
   if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
   if self.session.dirty:return self.message('Маягт засахаас өмнө одоогийн өөрчлөлтөө хадгална уу.',True)
@@ -163,7 +193,9 @@ class MainWindow(QMainWindow):
   self.guard(self.draw_page)
  def update_actions(self):
   for a in self.document_actions:a.setEnabled(self.session is not None)
-  self.undo_action.setEnabled(bool(self.session and self.session.position>0));self.redo_action.setEnabled(bool(self.session and self.session.position<len(self.session.history)-1))
+  signed=bool(self.session and self.session.read_only_signed)
+  self.save_action.setEnabled(bool(self.session and not signed))
+  self.undo_action.setEnabled(bool(self.session and not signed and self.session.position>0));self.redo_action.setEnabled(bool(self.session and not signed and self.session.position<len(self.session.history)-1))
  def command(self,kind,payload):
   if self.session:self.guard(lambda:(self.session.apply(Command(kind,self.session.page_ids[self.page],payload)),self.refresh()))
  def selected_area(self,rect,points):
@@ -274,6 +306,7 @@ class MainWindow(QMainWindow):
  def cancel_job(self):
   if self.active_job:self.manager.cancel(self.active_job)
  def save_as(self):
+  if self.session and self.session.read_only_signed:return self.message('Тоон гарын үсэгтэй PDF-г өөрчлөн хадгалах боломжгүй. Гарын үсгийг хадгалахын тулд эх файлыг хэвээр үлдээнэ үү.',True)
   if self.session:self.submit('pdf',self.destination('Шинэ PDF хадгалах','pdf'),{'overwrite':True})
  def convert_pdf(self,kind):
   if not self.session:self.choose_open();return
