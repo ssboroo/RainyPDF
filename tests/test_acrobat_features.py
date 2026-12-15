@@ -4,6 +4,7 @@ import pytest
 from rainypdf.engine.forms import create_text_field, list_fields, set_field_value
 from rainypdf.engine.compare import compare_documents
 from rainypdf.engine.batch import run_batch
+from rainypdf.domain.session import DocumentSession
 
 
 def make_pdf(path, text="Original"):
