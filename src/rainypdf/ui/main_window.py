@@ -71,12 +71,24 @@ class MainWindow(QMainWindow):
   action(file_menu,'Хоёр PDF харьцуулах…',self.compare_dialog)
   action(file_menu,'Сертификатаар гарын үсэг зурах…',self.sign_current_document,requires=True)
   action(file_menu,'Тоон гарын үсэг шалгах…',self.verify_signature_dialog)
+  action(file_menu,'PDF/A ба хүртээмжийн урьдчилсан шалгалт…',self.compliance_dialog)
   action(file_menu,'Олон PDF шахах…',self.batch_compress_dialog)
   self.undo_action=action(edit_menu,'Буцаах',self.undo,'Ctrl+Z',True);self.redo_action=action(edit_menu,'Дахин хийх',self.redo,'Ctrl+Y',True);action(edit_menu,'Сүүлийн файл жагсаалт арилгах',self.clear_recent)
   for title,fn,requires in [('Зураг → PDF',self.images_pdf,False),('PDF → Зураг',self.raster_export,True),('OCR · Хайдаг PDF',self.start_ocr,False),('OCR · Текст таних / засах',self.ocr_review,False),('PDF → Word',lambda:self.convert_pdf('docx'),True),('PDF → Excel',self.excel_export,True),('Word / Excel → PDF',self.office_pdf,False)]:action(convert,title,fn,requires=requires)
   action(help_menu,'Хэрэглэх заавар',self.help_dialog);action(help_menu,'Програмын тухай',lambda:QMessageBox.information(self,'RAINY PDF','RAINY PDF 0.1\nМонгол баримтын туслах\nНээлттэй эх код: github.com/ssboroo/RainyPDF\nAGPLv3 · Гуравдагч талын лицензийг багцаас үзнэ үү.'))
   toolbar=self.addToolBar('Үндсэн');toolbar.setMovable(False)
   for text,fn in [('Нээх',self.choose_open),('Хадгалах',self.save_as),('Буцаах',self.undo),('Дахин',self.redo),('OCR',self.start_ocr),('Word',lambda:self.convert_pdf('docx')),('Excel',self.excel_export),('Хэвлэх',self.print_document)]:toolbar.addAction(text).triggered.connect(fn)
+ def compliance_dialog(self):
+  value,_=QFileDialog.getOpenFileName(self,'PDF/A ба хүртээмж шалгах PDF сонгох','','PDF (*.pdf)')
+  if not value:return
+  from rainypdf.engine.compliance import audit_accessibility,validate_pdfa
+  accessibility=audit_accessibility(value)
+  pdfa=validate_pdfa(value)
+  lines=['ХҮРТЭЭМЖИЙН УРЬДЧИЛСАН ШАЛГАЛТ']
+  lines.extend(accessibility['findings'] or ['Энгийн preflight шалгалтаар асуудал илрээгүй.'])
+  lines.extend(['','PDF/A VALIDATOR: '+pdfa['status'],pdfa.get('message',pdfa.get('stdout',''))])
+  lines.append('АНХААР: Энэ тайлан PDF/UA эсвэл PDF/A нийцлийг өөрөө баталгаажуулахгүй.')
+  QMessageBox.information(self,'Баримтын нийцлийн шалгалт','\\n'.join(lines))
  def sign_current_document(self):
   if not self.session:return self.message('Эхлээд PDF нээнэ үү.')
   if self.session.dirty:return self.message('Гарын үсэг зурахаас өмнө өөрчлөлтөө хадгална уу.',True)
@@ -115,6 +127,7 @@ class MainWindow(QMainWindow):
   if not target:return
   import shutil
   target=Path(target)
+  if target.resolve()==source.resolve():raise ValueError('Эх баримтыг дарж бичихгүй. Өөр нэр сонгоно уу.')
   if target.suffix.lower()!='.pdf':target=target.with_suffix('.pdf')
   shutil.copy2(source,target)
   fields=list_fields(target)
