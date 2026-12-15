@@ -22,6 +22,10 @@
 - Word/Excel → PDF, bundled LibreOffice runtime.
 - Print preview / Windows хэвлэгч; үнэмлэх/цээж зураг A4 layout.
 
+## QA ба аюулгүй байдал
+
+[Security / production readiness review](docs/SECURITY-PRODUCTION-REVIEW.md). Локал performance хэмжилт: `python build-tools/benchmark_pdf.py input.pdf --output benchmark.json`. Benchmark нь хэмжилтийн хэрэгсэл болохоос урьдчилан баталсан performance SLA биш.
+
 ## Хэрэглэх
 [Монгол гарын авлага](docs/USER-GUIDE-MN.md). Програмын `Тусламж` цэснээс товч заавар үзнэ.
 Баримт сервер рүү илгээгдэхгүй. Эх файлаа дарж бичихгүй; шинэ хуулбар хадгална.
