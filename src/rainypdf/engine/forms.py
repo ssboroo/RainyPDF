@@ -31,6 +31,8 @@ def list_fields(path):
                     "rect": tuple(float(v) for v in widget.rect),
                     "flags": int(widget.field_flags or 0),
                     "label": widget.field_label or "",
+                    "choices": list(widget.choice_values or []),
+                    "button_states": list((widget.button_states() or {}).get("normal", [])),
                 })
     return result
 
