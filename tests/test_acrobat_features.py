@@ -64,3 +64,12 @@ def test_batch_rejects_duplicate_output_names(tmp_path):
     two.rename(tmp_path / "same2.pdf")
     with pytest.raises(ValueError):
         batch_compress([tmp_path / "same.pdf", tmp_path / "same.pdf"], tmp_path / "out")
+
+
+def test_signed_pdf_snapshot_cannot_be_exported(pdf, tmp_path):
+    from rainypdf.domain.types import SessionSnapshot
+    from rainypdf.engine.pdf import PdfEngine
+    source = DocumentSession.open(pdf)
+    snapshot = SessionSnapshot(source.source, source.data, (), 0, True)
+    with pytest.raises(ValueError, match="гарын үсэгтэй"):
+        PdfEngine.export(snapshot, tmp_path / "mutated.pdf")
