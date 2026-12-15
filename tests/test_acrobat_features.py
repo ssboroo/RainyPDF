@@ -122,3 +122,19 @@ def test_certificate_signature_roundtrip_and_read_only_open(tmp_path):
         session.apply(__import__("rainypdf.domain.types", fromlist=["Command"]).Command(
             "rotate", session.page_ids[0], {"angle": 90}
         ))
+
+
+def test_acroform_checkbox_and_dropdown_roundtrip(tmp_path):
+    from rainypdf.engine.forms import create_checkbox_field, create_choice_field
+    path = make_pdf(tmp_path / "widgets.pdf")
+    create_checkbox_field(path, "consent", 0, (72, 100, 90, 118))
+    create_choice_field(path, "department", 0, (110, 100, 260, 130),
+                        ["Sales", "Support", "Finance"], value="Sales")
+    assert {item["name"]: item["value"] for item in list_fields(path)} == {
+        "consent": "Off", "department": "Sales"
+    }
+    set_field_value(path, "consent", "Yes")
+    set_field_value(path, "department", "Finance")
+    assert {item["name"]: item["value"] for item in list_fields(path)} == {
+        "consent": "Yes", "department": "Finance"
+    }
