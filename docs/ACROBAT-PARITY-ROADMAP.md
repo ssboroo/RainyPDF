@@ -160,9 +160,19 @@ A feature is not complete because its button exists. It is complete only when:
 5. Offline installer and clean Windows installation are tested.
 6. README, user guide, limitations and release notes describe only verified behavior.
 
+## Implementation status (feature branch)
+
+Prototype code and desktop entry points have been added for:
+- Basic text AcroForm field creation and text/choice field filling.
+- PKCS#12 certificate-backed signing and signature integrity/validity inspection using pyHanko. Trust is not asserted without a configured trust framework.
+- Text and raster-based page comparison.
+- Background batch lossless compression.
+
+These prototypes have not yet passed the Windows CI run on this branch. They are not a declaration of Acrobat parity. Remaining work includes complete form widget types and form design UX, trusted certificate chain/OCSP/CRL/TSA integration, richer compare reports, broader batch actions, advanced object editing, PDF/A conversion/independent validation, PDF tagging/accessibility, threat-model review, performance profiling, and signed production installer/release verification.
+
 ## Immediate next implementation slice
 
-Start with P1 AcroForms:
+Continue P1 AcroForms:
 1. Add fixture-driven tests for text, checkbox, radio and choice widgets.
 2. Add a domain command model for field creation and updates.
 3. Implement the PyMuPDF adapter with round-trip validation.
