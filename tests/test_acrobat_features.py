@@ -73,3 +73,13 @@ def test_signed_pdf_snapshot_cannot_be_exported(pdf, tmp_path):
     snapshot = SessionSnapshot(source.source, source.data, (), 0, True)
     with pytest.raises(ValueError, match="гарын үсэгтэй"):
         PdfEngine.export(snapshot, tmp_path / "mutated.pdf")
+
+
+def test_accessibility_preflight_does_not_claim_conformance(tmp_path):
+    from rainypdf.engine.compliance import audit_accessibility, validate_pdfa
+    path = make_pdf(tmp_path / "plain.pdf")
+    report = audit_accessibility(path)
+    assert report["status"] == "needs_manual_validation"
+    assert "PDF/UA" in report["notice"]
+    missing = validate_pdfa(path, executable=None)
+    assert missing["conforms"] is None
