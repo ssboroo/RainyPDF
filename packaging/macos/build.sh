@@ -13,6 +13,7 @@ for size in 16 32 128 256 512; do
     sips -z "$((size*factor))" "$((size*factor))" apps/desktop/src-tauri/icons/icon.png --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
   done
 done
+echo "Preparing universal application icon"
 iconutil -c icns "$icons" -o apps/desktop/src-tauri/icons/icon.icns
 cd apps/desktop
 tauri build --target universal-apple-darwin --bundles app --config '{"bundle":{"icon":["icons/icon.icns","icons/icon.png"]}}'
