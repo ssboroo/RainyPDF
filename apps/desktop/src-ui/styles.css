@@ -3176,3 +3176,11 @@ html[data-ready] #rainy-splash { animation: rainy-exit .14s ease .96s forwards; 
 .font-tools label { overflow-wrap: anywhere; font-size: 12px; color: var(--text-secondary); }
 .inline-edit-popover { max-height: min(72vh,460px); overflow-y: auto; }
 .tool-config-box { max-height: 55vh; overflow: auto; }
+
+.viewer-scroll { justify-content: safe center; overscroll-behavior: contain; overflow-anchor: none; }
+.page-stage { flex: none; }
+.page-stage img.page-img { max-width: none; }
+.page-stage.page-pending { pointer-events: none; opacity: .64; }
+.page-stage.page-pending > :not(.page-img) { visibility: hidden; }
+.overlay-box, .resize-handle { touch-action: none; }
+.overlay-box.overlay-sig { border: 0; outline: 2px dashed var(--blue); }

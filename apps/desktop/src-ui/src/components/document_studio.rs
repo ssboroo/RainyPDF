@@ -592,11 +592,40 @@ pub fn DocumentStudio(
 
     });
 
+    let turn_back = StoredValue::new(false);
+    let scroll_target = StoredValue::new(None::<bool>);
+    let previous_page = StoredValue::new(0_u32);
+    let render_key = Memo::new(move |_| (tab.with(|t| t.meta.file_path.clone()), current_source_page.get(), zoom.get()));
+    let drafts = StoredValue::new(HashMap::<u32,Vec<Vec<NormPoint>>>::new());
+    Effect::new(move |_| {
+        let order = dirty_order.get() || ink_strokes.with(|strokes| !strokes.is_empty()) || drafts.with_value(|d| !d.is_empty());
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = tauri_api::tauri_invoke_unit("cmd_edit_state", &serde_json::json!({"order":order})).await;
+        });
+    });
+    on_cleanup(move || {
+        wasm_bindgen_futures::spawn_local(async {
+            let _ = tauri_api::tauri_invoke_unit("cmd_edit_state", &serde_json::json!({"order":false})).await;
+        });
+    });
+
     // Render active page whenever file path, page, or zoom changes
     Effect::new(move |_| {
-        let path = tab.with(|t| t.meta.file_path.clone());
-        let page_num = current_source_page.get();
-        let scale = zoom.get();
+        let (path,page_num,scale) = render_key.get();
+        if previous_page.get_value() != page_num {
+            let prev = previous_page.get_value();
+            let old = ink_strokes.get_untracked();
+            drafts.update_value(|map| {
+                if !old.is_empty() && prev != 0 { map.insert(prev,old); }
+                set_ink_strokes.set(map.remove(&page_num).unwrap_or_default());
+            });
+            previous_page.set_value(page_num);
+            scroll_target.set_value(Some(turn_back.get_value()));
+            turn_back.set_value(false);
+            drag_interaction.set_value(None);
+            drawing_ink.set_value(false);
+            set_editable_content.set(None);
+        }
         let my_gen = render_gen.get_value().wrapping_add(1);
         render_gen.set_value(my_gen);
         set_loading_page.set(true);
@@ -611,6 +640,7 @@ pub fn DocumentStudio(
                 }
                 Err(err) => {
                     if render_gen.get_value() == my_gen {
+                        set_rendered.set(None);
                         set_loading_page.set(false);
                         on_status.run((StatusKind::Err, format!("Render failed: {err}")));
                     }
@@ -1075,6 +1105,9 @@ pub fn DocumentStudio(
     if let Some(win) = web_sys::window() {
         let wheel_cb = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::WheelEvent)>::new(
             move |e: web_sys::WheelEvent| {
+                let Some(el) = viewer_ref.get_untracked() else { return };
+                let Some(node) = e.target().and_then(|t| t.dyn_into::<web_sys::Node>().ok()) else { return };
+                if !el.contains(Some(&node)) { return; }
                 let dy = e.delta_y() as f32;
                 if e.ctrl_key() || e.meta_key() {
                     e.prevent_default();
@@ -1099,27 +1132,31 @@ pub fn DocumentStudio(
                     return;
                 }
                 // Non-Ctrl scroll: if viewer is over a PowerPoint/single-screen slide or at top/bottom edge,
-                // advance/rewind pages smoothly with a 240ms cooldown.
-                if dy.abs() < 12.0 || organize_grid_open.get_untracked() {
+                // advance/rewind pages smoothly with a 480ms cooldown.
+                if dy.abs() < 12.0 || organize_grid_open.get_untracked()
+                    || loading_page.get_untracked() || busy.get_untracked()
+                    || drag_interaction.get_value().is_some() || drawing_ink.get_value()
+                    || ink_strokes.with_untracked(|strokes| !strokes.is_empty()) {
                     return;
                 }
                 if let Some(el) = viewer_ref.get_untracked() {
                     let at_top = el.scroll_top() <= 2;
                     let at_bottom = el.scroll_top() + el.client_height() >= el.scroll_height() - 2;
                     let now = js_sys::Date::now();
-                    if now - last_wheel_flip_ms.get_value() < 240.0 {
+                    if now - last_wheel_flip_ms.get_value() < 480.0 {
                         return;
                     }
                     let page_len = pages.with_untracked(Vec::len);
                     let cur = active_index.get_untracked();
                     if dy > 0.0 && at_bottom && cur + 1 < page_len {
+                        e.prevent_default();
                         last_wheel_flip_ms.set_value(now);
                         set_active_index.set(cur + 1);
-                        el.set_scroll_top(0);
                     } else if dy < 0.0 && at_top && cur > 0 {
+                        e.prevent_default();
                         last_wheel_flip_ms.set_value(now);
+                        turn_back.set_value(true);
                         set_active_index.set(cur - 1);
-                        el.set_scroll_top(0);
                     }
                 }
             },
@@ -1783,7 +1820,11 @@ pub fn DocumentStudio(
     };
 
     let handle_apply_interactive = move |_| {
-        if busy.get_untracked() { return; }
+        if busy.get_untracked() || loading_page.get_untracked() || rendered.with_untracked(Option::is_none) { return; }
+        if dirty_order.get_untracked() {
+            on_status.run((StatusKind::Err, "Эхлээд хуудасны дарааллыг батална уу. / Apply page order first.".to_string()));
+            return;
+        }
         let mode = quick_mode.get_untracked();
         let path = tab.with_untracked(|t| t.meta.file_path.clone());
         let page = current_source_page.get_untracked();
@@ -3166,7 +3207,7 @@ pub fn DocumentStudio(
                         }
                     >
                         {move || {
-                            if loading_page.get() && rendered.with(Option::is_none) {
+                            if rendered.with(Option::is_none) && loading_page.get() {
                                 view! {
                                     <div style="color:var(--text-muted);margin-top:100px">
                                         "Rendering page…"
@@ -3179,6 +3220,7 @@ pub fn DocumentStudio(
                                     <div
                                         node_ref=stage_ref
                                         class="page-stage"
+                                        class:page-pending=move || loading_page.get()
                                         on:pointerdown=on_stage_pointer_down
                                         on:pointermove=on_stage_pointer_move
                                         on:pointerup=on_stage_pointer_up
@@ -3203,6 +3245,17 @@ pub fn DocumentStudio(
                                     >
                                         <img
                                             class="page-img"
+                                            width=page_img.width
+                                            height=page_img.height
+                                            on:load=move |_| {
+                                                if !loading_page.get_untracked()
+                                                    && let Some(bottom) = scroll_target.get_value()
+                                                    && let Some(viewer) = viewer_ref.get_untracked()
+                                                {
+                                                    viewer.set_scroll_top(if bottom { viewer.scroll_height() } else { 0 });
+                                                    scroll_target.set_value(None);
+                                                }
+                                            }
                                             src=img_src
                                             alt=img_alt
                                             draggable="false"
@@ -3556,6 +3609,7 @@ pub fn DocumentStudio(
                                                 on:pointerdown=move |ev| start_overlay_drag(ev, DragKind::Move)
                                                 on:pointermove=move_overlay_drag
                                                 on:pointerup=end_overlay_drag
+                                                on:pointercancel=end_overlay_drag
                                             >
                                                 {move || match quick_mode.get() {
                                                     QuickMode::Sign => pending_sig.get().map(|src| {
@@ -3577,6 +3631,7 @@ pub fn DocumentStudio(
                                                     on:pointerdown=move |ev| start_overlay_drag(ev, DragKind::Resize)
                                                     on:pointermove=move_overlay_drag
                                                     on:pointerup=end_overlay_drag
+                                                on:pointercancel=end_overlay_drag
                                                     title="Drag to resize"
                                                 />
                                             </div>
