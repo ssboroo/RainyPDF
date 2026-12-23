@@ -11,12 +11,12 @@ OutFile "..\..\dist-windows\RAINY-PDF-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\RainyPDF"
 RequestExecutionLevel user
 SetCompressor zlib
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.2.1.0"
 VIAddVersionKey "ProductName" "RAINY PDF"
 VIAddVersionKey "FileDescription" "RAINY PDF • Windows x64"
-VIAddVersionKey "FileVersion" "1.2.0"
+VIAddVersionKey "FileVersion" "1.2.1"
 VIAddVersionKey "LegalCopyright" "© RAINY"
-BrandingText "RAINY   /   PDF     •     1.2.0"
+BrandingText "RAINY   /   PDF     •     1.2.1"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 !include "MUI2.nsh"
@@ -104,7 +104,7 @@ Section
     Call DesktopLink
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "RAINY PDF"
   WriteRegStr HKCU "${UNKEY}" "Publisher" "RAINY PDF"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.2.0"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.2.1"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\rainypdf.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Classes\RainyPDF.Document\shell\open\command" "" '"$INSTDIR\rainypdf.exe" "%1"'

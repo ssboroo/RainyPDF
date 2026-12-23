@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use std::sync::atomic::AtomicBool;
 use tauri::{
     Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -105,10 +107,42 @@ async fn cmd_update_metadata(
     .map_err(|e| e.to_string())
 }
 
+static EDITED: AtomicBool = AtomicBool::new(false);
+static PENDING_ORDER: AtomicBool = AtomicBool::new(false);
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+static CONFIRMING: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command]
-fn cmd_quit_app(app: tauri::AppHandle) {
+fn cmd_edit_state(dirty: Option<bool>, order: Option<bool>, english: Option<bool>) {
+    if let Some(value) = dirty { EDITED.store(value, Ordering::Release); }
+    if let Some(value) = order { PENDING_ORDER.store(value, Ordering::Release); }
+    if let Some(value) = english { ENGLISH.store(value, Ordering::Release); }
+}
+
+fn finish_exit(app: &tauri::AppHandle) {
     cleanup_session_temp();
     app.exit(0);
+}
+
+#[tauri::command]
+fn cmd_quit_app(app: tauri::AppHandle) {
+    if !EDITED.load(Ordering::Acquire) && !PENDING_ORDER.load(Ordering::Acquire) {
+        finish_exit(&app);
+        return;
+    }
+    if CONFIRMING.swap(true, Ordering::AcqRel) { return; }
+    let (question,yes,no) = if ENGLISH.load(Ordering::Acquire) {
+        ("Discard unsaved changes and quit?", "Discard and quit", "Cancel")
+    } else {
+        ("Хадгалаагүй өөрчлөлтүүд устах болно. Програмаас гарах уу?", "Хадгалахгүй гарах", "Болих")
+    };
+    let handle = app.clone();
+    app.dialog().message(question).title("RAINY PDF")
+        .buttons(MessageDialogButtons::OkCancelCustom(yes.into(),no.into()))
+        .show(move |discard| {
+            if discard { finish_exit(&handle); }
+            else { CONFIRMING.store(false, Ordering::Release); }
+        });
 }
 
 #[derive(Serialize)]
@@ -1004,7 +1038,7 @@ pub fn run() {
                     }
                     "quit" => {
                         show_main_window(app);
-                        let _ = app.emit("tray-action", "quit");
+                        cmd_quit_app(app.clone());
                     }
                     _ => {}
                 })
@@ -1033,11 +1067,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Keep Paperbat lingering cleanly in the Windows System Tray for instant reopen
-            // (User can fully exit via Tray -> RAINY PDF-ээс гарах or Ctrl+Q)
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                cmd_quit_app(window.app_handle().clone());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1045,6 +1077,7 @@ pub fn run() {
             cmd_ui_ready,
             cmd_toggle_fullscreen,
             cmd_update_metadata,
+            cmd_edit_state,
             cmd_quit_app,
             cmd_create_temp_output,
             cmd_copy_file,

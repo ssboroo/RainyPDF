@@ -33,6 +33,8 @@ if (!$SkipTest) {
         if ($app.MainWindowHandle -eq 0 -or !$app.Responding -or $app.MainWindowTitle -ne 'RAINY PDF · MN') { throw 'Mongolian home page did not mount' }
         Start-Sleep 5
         if ($app.HasExited) { throw 'Application crashed' }
+        if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Close left a background process' }
+        if ($app.ExitCode -ne 0) { throw 'Unexpected exit code' }
     } finally {
         if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
     }

@@ -610,13 +610,19 @@ pub fn App() -> impl IntoView {
 
     let confirm_discard = move || {
         web_sys::window().and_then(|w| w.confirm_with_message(
-            "Discard unsaved changes?"
+            if lang.get_untracked() == Lang::En { "Discard unsaved changes?" } else { "Хадгалаагүй өөрчлөлтүүдийг орхих уу?" }
         ).ok()).unwrap_or(false)
     };
+    Effect::new(move |_| {
+        let dirty = tabs.with(|list| list.iter().any(|t| t.dirty));
+        let english = lang.get() == Lang::En;
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = tauri_api::tauri_invoke_unit("cmd_edit_state",
+                &serde_json::json!({"dirty":dirty,"english":english})).await;
+        });
+    });
     let request_quit = move || {
-        if !tabs.with_untracked(|list| list.iter().any(|t| t.dirty)) || confirm_discard() {
-            wasm_bindgen_futures::spawn_local(async { let _ = tauri_api::quit_app().await; });
-        }
+        wasm_bindgen_futures::spawn_local(async { let _ = tauri_api::quit_app().await; });
     };
     let close_tab = move |id: String| {
         if tabs.with_untracked(|list| list.iter().any(|t| t.id == id && t.dirty))
@@ -1162,7 +1168,7 @@ pub fn App() -> impl IntoView {
                     {move || status.get().text}
                 </span>
                 <span>
-                    "RAINY PDF 1.2.0 · "
+                    "RAINY PDF 1.2.1 · "
                     <kbd>"Ctrl+K"</kbd>" Command Palette · "
                     <kbd>"?"</kbd>" Shortcuts"
                 </span>

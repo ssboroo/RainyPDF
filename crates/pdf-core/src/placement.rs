@@ -17,7 +17,7 @@ fn geometry(doc: &Document, id: ObjectId) -> (f32, f32, [f32; 6]) {
     let bounds = |key: &[u8]| -> Option<[f32; 4]> {
         let array = inherited(doc,id,key)?.as_array().ok()?;
         let n = |i:usize| match doc.dereference(array.get(i)?).ok()?.1 {
-            Object::Real(v) => Some(*v),
+            Object::Real(v) => Some(*v as f32),
             Object::Integer(v) => Some(*v as f32),
             _ => None,
         };
@@ -68,7 +68,7 @@ pub fn append(doc: &mut Document, id: ObjectId, bytes: Vec<u8>) -> Result<()> {
     }
     data.extend_from_slice(b"q\n");
     data.extend(Content { operations: vec![Operation::new("cm",
-        matrix.into_iter().map(Object::Real).collect())] }.encode()?);
+        matrix.into_iter().map(Object::from).collect())] }.encode()?);
     data.push(b'\n');
     data.extend(bytes);
     data.extend_from_slice(b"\nQ\n");
