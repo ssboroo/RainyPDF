@@ -18,7 +18,8 @@ cd apps/desktop
 tauri build --target universal-apple-darwin --bundles app --config '{"bundle":{"icon":["icons/icon.icns","icons/icon.png"]}}'
 cd "$root"
 app="target/universal-apple-darwin/release/bundle/macos/RAINY PDF.app"
-bin="$app/Contents/MacOS/rainypdf"
+name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
+bin="$app/Contents/MacOS/$name"
 lipo -verify_arch arm64 x86_64 "$bin"
 mkdir -p "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
@@ -38,5 +39,14 @@ echo "RAINY PDF-ийг Applications хавтас руу чирж суулган�
 dmg="$root/dist-macos/RAINY-PDF-Universal.dmg"
 hdiutil create -ov -volname "RAINY PDF" -srcfolder "$tmp/disk" -format UDZO "$dmg"
 hdiutil verify "$dmg"
+mkdir -p "$tmp/mounted"
+hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$tmp/mounted"
+trap 'hdiutil detach "$tmp/mounted" && rm -rf "$tmp"' EXIT
+mounted="$tmp/mounted/RAINY PDF.app"
+codesign --verify --deep --strict "$mounted"
+lipo -verify_arch arm64 x86_64 "$mounted/Contents/MacOS/$name"
+test "$(readlink "$tmp/mounted/Applications")" = /Applications
+hdiutil detach "$tmp/mounted"
+trap 'rm -rf "$tmp"' EXIT
 cd dist-macos
 shasum -a 256 RAINY-PDF-Universal.dmg >RAINY-PDF-Universal.dmg.sha256
