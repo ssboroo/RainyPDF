@@ -1171,3 +1171,24 @@ fn edited_lines_stay_on_their_baseline_with_an_inverted_canvas() {
         assert!(ink.len()>40 && ink.iter().all(|(x,y,_)| *x>=80 && *y>110 && *y<155));
     }
 }
+
+#[test]
+fn drag_edit_uses_visual_coordinates() {
+    let dir=temp_dir("drag_text");
+    let a=dir.join("a.pdf");
+    let b=dir.join("b.pdf");
+    let c=dir.join("moved.pdf");
+    for angle in [0,90,180,270] {
+        create_sample_pdf(&a,1).unwrap();
+        let mut doc=lopdf::Document::load(&a).unwrap();
+        let id=doc.get_pages()[&1];
+        doc.get_object_mut(id).unwrap().as_dict_mut().unwrap().set("Rotate",angle);
+        doc.change_page_content(id,b"q Q".to_vec()).unwrap();
+        doc.save(&a).unwrap();
+        add_text_annotation(&a,1,"Өвөл",0.12,0.2,16.,RgbColor{r:0.,g:0.,b:0.},&b).unwrap();
+        let old=inspect_page_elements(&b,1).unwrap().text_blocks.remove(0);
+        edit_text_block_in_place(&b,1,old.op_index,"Өвөл",None,Some(0.4),Some(0.6),None,false,&c).unwrap();
+        let new=inspect_page_elements(&c,1).unwrap().text_blocks.remove(0);
+        assert!((new.x-0.4).abs()<0.01 && (new.y-0.6).abs()<0.01,"angle {angle} x {} y {}",new.x,new.y);
+    }
+}

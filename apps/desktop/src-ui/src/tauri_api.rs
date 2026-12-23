@@ -1006,3 +1006,9 @@ pub fn now_hhmm() -> String {
     let d = js_sys::Date::new_0();
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = rainyPrintPdf, catch)]
+    pub async fn print_pdf(path: &str, count: u32) -> Result<JsValue, JsValue>;
+}

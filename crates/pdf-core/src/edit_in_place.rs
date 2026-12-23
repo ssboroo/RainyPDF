@@ -1461,14 +1461,21 @@ pub fn edit_text_block_in_place_with_font(
         let size = new_font_size
             .unwrap_or(target_block.eff_size)
             .clamp(4.0, 144.0);
-        let px = match new_x_norm {
-            Some(nx) => vb[0] + nx.clamp(0.0, 0.98) * page_w,
-            None => target_block.origin_x,
+        // A move translates the original baseline by the visual drag delta.
+        let rotation = page_rotation(&doc,page_id);
+        let (ox,oy,_,_) = pdf_rect_to_norm(target_block.x0,
+            target_block.y_baseline-target_block.descent,target_block.x1,
+            target_block.y_baseline+target_block.ascent,vb,rotation);
+        let dx = new_x_norm.unwrap_or(ox).clamp(0.,1.) - ox;
+        let dy = new_y_norm.unwrap_or(oy).clamp(0.,1.) - oy;
+        let (du,dv) = match rotation {
+            90 => (dy,dx),
+            180 => (-dx,dy),
+            270 => (-dy,-dx),
+            _ => (dx,-dy),
         };
-        let py = match new_y_norm {
-            Some(ny) => vb[1] + (page_h - ny.clamp(0.0, 0.98) * page_h - size * 0.88).max(4.0),
-            None => target_block.y_baseline,
-        };
+        let px = target_block.origin_x + du * page_w;
+        let py = target_block.y_baseline + dv * page_h;
         let color = new_color.map(RgbColor::clamp).unwrap_or(target_block.color);
 
         isolate_original(&mut content.operations);

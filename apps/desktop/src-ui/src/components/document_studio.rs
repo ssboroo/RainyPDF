@@ -778,6 +778,26 @@ pub fn DocumentStudio(
         }
     });
 
+    let print_document = move || {
+        if busy.get_untracked() { return; }
+        if dirty_order.get_untracked() {
+            on_status.run((StatusKind::Err, "Apply page order before printing".into()));
+            return;
+        }
+        let (path,count) = tab.with_untracked(|t| (t.meta.file_path.clone(),t.meta.page_count));
+        set_busy.set(true);
+        on_status.run((StatusKind::Idle, "Preparing PDF for printing…".into()));
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = tauri_api::print_pdf(&path,count).await;
+            if set_busy.try_set(false).is_none() {
+                match result {
+                    Ok(_) => on_status.run((StatusKind::Idle, String::new())),
+                    Err(e) => on_status.run((StatusKind::Err,e.as_string().unwrap_or_else(|| "Print failed".into()))),
+                }
+            }
+        });
+    };
+
     // Keyboard shortcuts scoped to DocumentStudio (cleaned up cleanly on unmount)
     let key_handle =
         window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
@@ -791,6 +811,11 @@ pub fn DocumentStudio(
             let ctrl = e.ctrl_key() || e.meta_key();
             let key = e.key();
 
+            if ctrl && key.eq_ignore_ascii_case("p") {
+                e.prevent_default();
+                print_document();
+                return;
+            }
             if typing && key != "Escape" { return; }
             if ctrl && key.eq_ignore_ascii_case("f") {
                 e.prevent_default();
@@ -844,13 +869,6 @@ pub fn DocumentStudio(
                 wasm_bindgen_futures::spawn_local(async {
                     let _ = tauri_api::toggle_fullscreen().await;
                 });
-                return;
-            }
-            if ctrl && key.eq_ignore_ascii_case("p") {
-                e.prevent_default();
-                if let Some(w) = web_sys::window() {
-                    let _ = w.print();
-                }
                 return;
             }
             if ctrl && key.eq_ignore_ascii_case("d") {
@@ -1198,6 +1216,34 @@ pub fn DocumentStudio(
         let y = ((client_y as f64 - rect.top()) / rect.height()).clamp(0.0, 1.0) as f32;
         Some(NormPoint { x, y })
     };
+
+    let (move_to,set_move_to) = signal(None::<NormPoint>);
+    let drag_text = StoredValue::new(None::<(NormPoint,NormPoint,bool,f32,f32)>);
+    let start_text = move |ev: leptos::ev::PointerEvent| {
+        ev.stop_propagation();
+        ev.prevent_default();
+        let Some(pt) = get_norm_point(ev.client_x(),ev.client_y()) else { return };
+        let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return };
+        let Some(stage) = stage_ref.get_untracked() else {return};
+        let bounds = stage.get_bounding_client_rect();
+        let r = el.get_bounding_client_rect();
+        let existing = quick_mode.get_untracked() == QuickMode::EditContent;
+        let origin = if existing {
+            move_to.get_untracked().or_else(||selected_text_block.with_untracked(|b| b.as_ref().map(|t| NormPoint{x:t.x,y:t.y})))
+        } else { Some(text_pos.get_untracked()) };
+        if let Some(origin) = origin {
+            let _ = el.set_pointer_capture(ev.pointer_id());
+            drag_text.set_value(Some((origin,pt,existing,(r.width()/bounds.width()) as f32,(r.height()/bounds.height()) as f32)));
+        }
+    };
+    let move_text = move |ev: leptos::ev::PointerEvent| {
+        let Some((origin,start,existing,w,h)) = drag_text.get_value() else {return};
+        let Some(pt) = get_norm_point(ev.client_x(),ev.client_y()) else {return};
+        let pos = NormPoint{x:(origin.x+pt.x-start.x).clamp(0.,(1.-w).max(0.)),
+            y:(origin.y+pt.y-start.y).clamp(0.,(1.-h).max(0.))};
+        if existing {set_move_to.set(Some(pos))} else {set_text_pos.set(pos)}
+    };
+    let end_text = move |_: leptos::ev::PointerEvent| drag_text.set_value(None);
 
     // Draggable & Corner-Resizable Overlay Pointer Handlers
     let start_overlay_drag = move |ev: leptos::ev::PointerEvent, kind: DragKind| {
@@ -1684,6 +1730,7 @@ pub fn DocumentStudio(
 
     let handle_save_text_block = move |delete_block: bool| {
         let requested_font = edit_font.get_untracked();
+        let moved = move_to.get_untracked();
         let Some(block) = selected_text_block.get_untracked() else {
             return;
         };
@@ -1719,8 +1766,8 @@ pub fn DocumentStudio(
                     block.op_index,
                     &new_text,
                     new_size,
-                    None,
-                    None,
+                    moved.map(|p|p.x),
+                    moved.map(|p|p.y),
                     new_color,
                     bold,
                     &out,
@@ -2267,11 +2314,8 @@ pub fn DocumentStudio(
                         type="button"
                         class="rail-btn"
                         title="Print (Ctrl+P)"
-                        on:click=move |_| {
-                            if let Some(w) = web_sys::window() {
-                                let _ = w.print();
-                            }
-                        }
+                        disabled=move || busy.get()
+                        on:click=move |_| print_document()
                     >
                         {svg_icon(IC_PRINT, 15, "currentColor")}
                     </button>
@@ -3000,7 +3044,7 @@ pub fn DocumentStudio(
                                 }
                                 QuickMode::Text => view! {
                                     <>
-                                        <span>"Click page to place text:"</span>
+                                        <span>"Click or drag text to position"</span>
                                         <FontPicker families=font_list choice=new_font change=set_new_font />
                                         <input
                                             class="input"
@@ -3390,6 +3434,7 @@ pub fn DocumentStudio(
                                                                     tb_for_click.is_bold
                                                                         || tb_for_click.font_name.to_lowercase().contains("bold")
                                                                 );
+                                                                set_move_to.set(None);
                                                                 set_selected_text_block.set(Some(tb_for_click.clone()));
                                                             }
                                                         />
@@ -3410,7 +3455,15 @@ pub fn DocumentStudio(
                                                 let top_pct = ((tb.y + tb.height) * 100.0 + 1.5).clamp(2.0, 72.0);
                                                 view! {
                                                     <div
-                                                        class="inline-edit-popover"
+                                                        class="text-drag" on:pointerdown=start_text on:pointermove=move_text
+                                                on:pointerup=end_text on:pointercancel=end_text on:lostpointercapture=end_text
+                                                        style=move || {
+                                                            let pos=move_to.get().unwrap_or(NormPoint{x:tb.x,y:tb.y});
+                                                            let font=preview_font(&edit_font.get());
+                                                            format!("left:{}%;top:{}%;font-family:{font};font-size:{}px;font-weight:{};background:white;color:{}",pos.x*100.,pos.y*100.,edit_block_font_size.get()*zoom.get(),if edit_block_bold.get(){700}else{400},edit_block_color.get().css)
+                                                        }
+                                                    >{move || edit_block_value.get()}</div>
+                                                    <div class="inline-edit-popover"
                                                         style=format!("left:{left_pct}%;top:{top_pct}%")
                                                         on:click=move |ev: leptos::ev::MouseEvent| ev.stop_propagation()
                                                         on:pointerdown=move |ev: leptos::ev::PointerEvent| ev.stop_propagation()
@@ -3540,14 +3593,15 @@ pub fn DocumentStudio(
 
                                         // Live Add Text preview
                                         <Show when=move || quick_mode.get() == QuickMode::Text>
-                                            <div
+                                            <div class="text-drag" on:pointerdown=start_text on:pointermove=move_text
+                                                on:pointerup=end_text on:pointercancel=end_text on:lostpointercapture=end_text
                                                 style=move || {
                                                     let p = text_pos.get();
                                                     let col = edit_block_color.get().css;
                                                     let sz = text_size.get() * zoom.get();
                                                     let preview = preview_font(&new_font.get());
                                                     format!(
-                                                        "position:absolute;left:{}%;top:{}%;color:{};font-size:{:.1}px;font-family:{preview};font-weight:500;border:1px dashed var(--blue);padding:2px 5px;background:rgba(255,255,255,0.78);pointer-events:none;line-height:1.2",
+                                                        "position:absolute;left:{}%;top:{}%;color:{};font-size:{:.1}px;font-family:{preview};font-weight:400;background:rgba(255,255,255,0.78);",
                                                         p.x * 100.0,
                                                         p.y * 100.0,
                                                         col,
