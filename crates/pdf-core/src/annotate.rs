@@ -779,3 +779,54 @@ pub fn add_watermark(
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(count)
 }
+
+/// Draw one grid in upright visible-page coordinates. Keep text selectable.
+#[allow(clippy::too_many_arguments)]
+pub fn add_grid(input:&Path, page:u32, rect:NormalizedRect, cols:usize,
+    cells:Vec<String>, size:f32, font:&str, output:&Path) -> Result<()> {
+    if !(1..=12).contains(&cols) || cells.is_empty() || cells.len()%cols != 0 || cells.len()/cols>40
+        || rect.width<=0. || rect.height<=0. || rect.x<0. || rect.y<0.
+        || rect.x+rect.width>1.001 || rect.y+rect.height>1.001 {
+        return Err(PdfError::InvalidInput("Invalid table size".into()));
+    }
+    let rows=cells.len()/cols;
+    let mut doc=Document::load(input)?;
+    let pages=doc.get_pages();
+    let id=*pages.get(&page).ok_or(PdfError::PageOutOfRange{page,total:pages.len() as u32})?;
+    let (w,h)=crate::placement::size(&doc,id);
+    let (x,y)=(rect.x*w,(1.-rect.y)*h);
+    let (cw,ch)=(rect.width*w/cols as f32,rect.height*h/rows as f32);
+    let mut layer=crate::placement::new_layer();
+    let ops=&mut layer.operations;
+    ops.push(Operation::new("w",vec![0.65.into()]));
+    for i in 0..=rows {
+        let py=y-i as f32*ch;
+        ops.push(Operation::new("m",vec![x.into(),py.into()]));
+        ops.push(Operation::new("l",vec![(x+rect.width*w).into(),py.into()]));
+    }
+    for j in 0..=cols {
+        let px=x+j as f32*cw;
+        ops.push(Operation::new("m",vec![px.into(),y.into()]));
+        ops.push(Operation::new("l",vec![px.into(),(y-rect.height*h).into()]));
+    }
+    ops.push(Operation::new("S",vec![]));
+    let values:Vec<_>=cells.iter().map(|v|v.replace(['\r','\n']," ")).collect();
+    if values.iter().any(|s| !s.trim().is_empty()) {
+        let face=crate::fonts::prepare(&mut doc,id,&values.join("\n"),font,"","sans",false,false)?;
+        for (i,line) in face.lines.into_iter().enumerate() {
+            if values[i].is_empty() {continue;}
+            let fs=size.min(ch*0.68).min((cw-8.)/(crate::mn_font::advance(&values[i]).max(0.1)*1.08));
+            if fs<3. {return Err(PdfError::InvalidInput("Нүдний зай хүрэхгүй байна. Хүснэгтийг томруулна уу.".into()));}
+            let px=x+cw*(i%cols) as f32+4.;
+            let py=y-ch*((i/cols) as f32+0.5)-fs*0.35;
+            ops.push(Operation::new("BT",vec![]));
+            ops.push(Operation::new("Tf",vec![Object::Name(face.key.as_bytes().to_vec()),fs.into()]));
+            ops.push(Operation::new("Td",vec![px.into(),py.into()]));
+            ops.push(Operation::new("Tj",vec![line]));
+            ops.push(Operation::new("ET",vec![]));
+        }
+    }
+    crate::placement::append(&mut doc,id,layer.encode()?)?;
+    crate::save_doc_atomic(&mut doc,output)?;
+    Ok(())
+}

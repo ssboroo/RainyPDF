@@ -1192,3 +1192,19 @@ fn drag_edit_uses_visual_coordinates() {
         assert!((new.x-0.4).abs()<0.01 && (new.y-0.6).abs()<0.01,"angle {angle} x {} y {}",new.x,new.y);
     }
 }
+
+#[test]
+fn moved_grid_keeps_mongolian_cells() {
+    let dir=temp_dir("table");
+    let a=dir.join("input.pdf");
+    let b=dir.join("grid.pdf");
+    create_sample_pdf(&a,1).unwrap();
+    let mut cells=vec![String::new();90];
+    cells[0]="Өглөө".into();
+    cells[89]="Үдэш".into();
+    pdf_core::annotate::add_grid(&a,1,NormalizedRect{x:0.13,y:0.2,width:0.76,height:0.62},
+        6,cells,12.,"RAINY Sans",&b).unwrap();
+    let text=extract_text(&b,Some(&[1])).unwrap();
+    assert!(text.contains("Өглөө") && text.contains("Үдэш"));
+    assert!(render_page_png(&b,1,1.).is_ok());
+}

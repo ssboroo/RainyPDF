@@ -1092,6 +1092,7 @@ pub fn run() {
             cmd_stamp_signature,
             cmd_font_families,
             cmd_add_text,
+            cmd_add_grid,
             cmd_add_highlight,
             cmd_add_redact,
             cmd_add_stamp,
@@ -1146,4 +1147,11 @@ pub fn run() {
                 _ => {}
             }
         });
+}
+
+#[tauri::command]
+async fn cmd_add_grid(input:String,page:u32,rect:NormalizedRect,cols:usize,cells:Vec<String>,size:f32,font:String,output:String)->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(move || {
+        pdf_core::annotate::add_grid(&PathBuf::from(input),page,rect,cols,cells,size,&font,&PathBuf::from(output))
+    }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }

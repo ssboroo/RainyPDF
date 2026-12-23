@@ -416,7 +416,12 @@ pub fn DocumentStudio(
         width: 0.28,
         height: 0.09,
     });
-    let (text_draft, set_text_draft) = signal("Reviewed by RAINY PDF".to_string());
+    let (grid,set_grid) = signal(false);
+    let (rows,set_rows) = signal(6usize);
+    let (cols,set_cols) = signal(4usize);
+    let (cells,set_cells) = signal(vec![String::new();480]);
+    let (text_draft, set_text_draft) = signal(String::new());
+    let has_draft = Signal::derive(move || !text_draft.get().is_empty() || cells.with(|values|values.iter().any(|v|!v.is_empty())));
     let (text_size, set_text_size) = signal::<f32>(14.0);
     let (text_pos, set_text_pos) = signal(NormPoint { x: 0.12, y: 0.15 });
     let (note_comment, set_note_comment) = signal("Please double-check this section.".to_string());
@@ -490,6 +495,7 @@ pub fn DocumentStudio(
             QuickMode::Redact => Some(StudioToolId::Redact),
             _ => None,
         });
+        if mode!=QuickMode::Text {set_grid.set(false);}
         set_quick_mode.set(mode);
         set_selected_text_block.set(None);
         set_selected_image_block.set(None);
@@ -598,7 +604,7 @@ pub fn DocumentStudio(
     let render_key = Memo::new(move |_| (tab.with(|t| t.meta.file_path.clone()), current_source_page.get(), zoom.get()));
     let drafts = StoredValue::new(HashMap::<u32,Vec<Vec<NormPoint>>>::new());
     Effect::new(move |_| {
-        let order = dirty_order.get() || ink_strokes.with(|strokes| !strokes.is_empty()) || drafts.with_value(|d| !d.is_empty());
+        let order = has_draft.get() || dirty_order.get() || ink_strokes.with(|strokes| !strokes.is_empty()) || drafts.with_value(|d| !d.is_empty());
         wasm_bindgen_futures::spawn_local(async move {
             let _ = tauri_api::tauri_invoke_unit("cmd_edit_state", &serde_json::json!({"order":order})).await;
         });
@@ -1226,7 +1232,7 @@ pub fn DocumentStudio(
         let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return };
         let Some(stage) = stage_ref.get_untracked() else {return};
         let bounds = stage.get_bounding_client_rect();
-        let r = el.get_bounding_client_rect();
+        let r = el.closest(".text-drag").ok().flatten().unwrap_or_else(||el.clone()).get_bounding_client_rect();
         let existing = quick_mode.get_untracked() == QuickMode::EditContent;
         let origin = if existing {
             move_to.get_untracked().or_else(||selected_text_block.with_untracked(|b| b.as_ref().map(|t| NormPoint{x:t.x,y:t.y})))
@@ -1305,7 +1311,18 @@ pub fn DocumentStudio(
             return;
         };
         match quick_mode.get_untracked() {
-            QuickMode::Text => set_text_pos.set(pt),
+            QuickMode::Text => {
+                if grid.get_untracked() {
+                    set_overlay_rect.update(|r| {
+                        r.x=pt.x.min((1.-r.width).max(0.));
+                        r.y=pt.y.min((1.-r.height).max(0.));
+                    });
+                } else {
+                    set_text_pos.set(NormPoint{x:pt.x.min(0.94),y:pt.y.min(0.95)});
+                    if let Some(el)=web_sys::window().and_then(|w|w.document()).and_then(|d|d.get_element_by_id("rainy-type"))
+                        .and_then(|e|e.dyn_into::<web_sys::HtmlTextAreaElement>().ok()) { let _=el.focus(); }
+                }
+            },
             QuickMode::Comment => set_note_pos.set(pt),
             QuickMode::Draw => {
                 if let Some(el) = ev
@@ -1878,6 +1895,9 @@ pub fn DocumentStudio(
         let rect = overlay_rect.get_untracked();
         let sig = pending_sig.get_untracked();
         let ins_img = pending_insert_image.get_untracked();
+        let table = mode==QuickMode::Text && grid.get_untracked();
+        let nc=cols.get_untracked();
+        let data:Vec<String>=cells.with_untracked(|v|(0..rows.get_untracked()*nc).map(|i|v[i/nc*12+i%nc].clone()).collect());
         let txt = text_draft.get_untracked();
         let tpos = text_pos.get_untracked();
         let tsize = text_size.get_untracked();
@@ -1909,6 +1929,9 @@ pub fn DocumentStudio(
                                 Err("No image selected.".to_string())
                             }
                         }
+                        QuickMode::Text if table => tauri_api::tauri_invoke_unit("cmd_add_grid",&serde_json::json!({
+                            "input":path,"page":page,"rect":rect,"cols":nc,"cells":data,"size":tsize,"font":requested_font,"output":out
+                        })).await,
                         QuickMode::Text => {
                             tauri_api::add_text(
                                 &path, page, &txt, tpos.x, tpos.y, tsize, tcolor, &out, &requested_font,
@@ -1961,6 +1984,8 @@ pub fn DocumentStudio(
                     };
                     match res {
                         Ok(()) => {
+                            if table { set_cells.set(vec![String::new();480]); }
+                            else if mode==QuickMode::Text { set_text_draft.set(String::new()); }
                             on_apply_edit.run((out, format!("Applied {}", mode.label())));
                             set_pending_sig.set(None);
                             set_pending_insert_image.set(None);
@@ -2181,7 +2206,7 @@ pub fn DocumentStudio(
     view! {
         <>
             // 1. Secondary Sub-Nav Bar (Document Studio Top Bar + Undo/Redo/Save/Print)
-            <div class="studio-subbar">
+            <div class="studio-subbar" attr:data-pending-edit=move || (has_draft.get() || dirty_order.get() || selected_text_block.with(|b|b.as_ref().is_some_and(|v|v.text!=edit_block_value.get())) || move_to.get().is_some() && selected_text_block.with(Option::is_some)).to_string()>
                 <div class="subbar-tabs">
                     <button
                         type="button"
@@ -3044,15 +3069,18 @@ pub fn DocumentStudio(
                                 }
                                 QuickMode::Text => view! {
                                     <>
-                                        <span>"Click or drag text to position"</span>
+                                        <button class="btn" on:click=move |_|set_grid.set(false)>"Text box"</button>
+                                        <button class="btn" on:click=move |_| {
+                                            set_grid.set(true);
+                                            set_overlay_rect.set(NormalizedRect{x:0.1,y:0.18,width:0.8,height:0.38});
+                                        }>"Table"</button>
+                                        <Show when=move || grid.get()>
+                                            <label>"Rows" <input type="number" class="input" style="width:62px" min="1" max="40" prop:value=move ||rows.get().to_string()
+                                                on:change=move |ev|set_rows.set(event_target_value(&ev).parse::<usize>().unwrap_or(6).clamp(1,40)) /></label>
+                                            <label>"Columns" <input type="number" class="input" style="width:62px" min="1" max="12" prop:value=move ||cols.get().to_string()
+                                                on:change=move |ev|set_cols.set(event_target_value(&ev).parse::<usize>().unwrap_or(4).clamp(1,12)) /></label>
+                                        </Show>
                                         <FontPicker families=font_list choice=new_font change=set_new_font />
-                                        <input
-                                            class="input"
-                                            style="width:164px"
-                                            style:font-family=move || preview_font(&new_font.get())
-                                            prop:value=move || text_draft.get()
-                                            on:input=move |ev| set_text_draft.set(event_target_value(&ev))
-                                        />
                                         <input
                                             type="number"
                                             class="input"
@@ -3591,25 +3619,36 @@ pub fn DocumentStudio(
                                             </svg>
                                         </Show>
 
-                                        // Live Add Text preview
-                                        <Show when=move || quick_mode.get() == QuickMode::Text>
-                                            <div class="text-drag" on:pointerdown=start_text on:pointermove=move_text
-                                                on:pointerup=end_text on:pointercancel=end_text on:lostpointercapture=end_text
-                                                style=move || {
-                                                    let p = text_pos.get();
-                                                    let col = edit_block_color.get().css;
-                                                    let sz = text_size.get() * zoom.get();
-                                                    let preview = preview_font(&new_font.get());
-                                                    format!(
-                                                        "position:absolute;left:{}%;top:{}%;color:{};font-size:{:.1}px;font-family:{preview};font-weight:400;background:rgba(255,255,255,0.78);",
-                                                        p.x * 100.0,
-                                                        p.y * 100.0,
-                                                        col,
-                                                        sz
-                                                    )
-                                                }
-                                            >
-                                                {move || text_draft.get()}
+                                        // The handle captures movement. Inputs keep native caret and selection behavior.
+                                        <Show when=move || quick_mode.get()==QuickMode::Text && !grid.get()>
+                                            <div class="text-drag type-box" style=move || {
+                                                let p=text_pos.get();
+                                                format!("left:{}%;top:{}%;max-width:{}%;font-size:{}px;font-family:{};color:{}",
+                                                    p.x*100.,p.y*100.,(1.-p.x)*100.,text_size.get()*zoom.get(),preview_font(&new_font.get()),edit_block_color.get().css)
+                                            }>
+                                                <button class="move-grip" on:pointerdown=start_text on:pointermove=move_text on:pointerup=end_text on:pointercancel=end_text on:lostpointercapture=end_text>"✥ Move"</button>
+                                                <textarea id="rainy-type" rows="3" wrap="off" autofocus=true placeholder="Type here…"
+                                                    on:pointerdown=move |ev:leptos::ev::PointerEvent|ev.stop_propagation()
+                                                    prop:value=move ||text_draft.get() on:input=move |ev|set_text_draft.set(event_target_value(&ev))/>
+                                            </div>
+                                        </Show>
+                                        <Show when=move || quick_mode.get()==QuickMode::Text && grid.get()>
+                                            <div class="live-grid" style=move || {
+                                                let r=overlay_rect.get();
+                                                format!("left:{}%;top:{}%;width:{}%;height:{}%;grid-template-columns:repeat({},minmax(0,1fr));grid-template-rows:repeat({},minmax(0,1fr));font-family:{};font-size:{}px",r.x*100.,r.y*100.,r.width*100.,r.height*100.,cols.get(),rows.get(),preview_font(&new_font.get()),text_size.get()*zoom.get())
+                                            } on:pointerdown=move |ev:leptos::ev::PointerEvent|ev.stop_propagation()>
+                                                <button class="move-grip" on:pointerdown=move |ev| start_overlay_drag(ev,DragKind::Move)
+                                                    on:pointermove=move_overlay_drag on:pointerup=end_overlay_drag on:pointercancel=end_overlay_drag>"✥ Move"</button>
+                                                {move || {
+                                                    let n=cols.get();
+                                                    (0..rows.get()*n).map(|i|{
+                                                        let k=i/n*12+i%n;
+                                                        let value=cells.with_untracked(|v|v[k].clone());
+                                                        view!{<input type="text" prop:value=value on:input=move |ev|set_cells.update(|v|v[k]=event_target_value(&ev))/>}
+                                                    }).collect_view()
+                                                }}
+                                                <div class="resize-handle resize-handle-se" on:pointerdown=move |ev|start_overlay_drag(ev,DragKind::Resize)
+                                                    on:pointermove=move_overlay_drag on:pointerup=end_overlay_drag on:pointercancel=end_overlay_drag />
                                             </div>
                                         </Show>
 

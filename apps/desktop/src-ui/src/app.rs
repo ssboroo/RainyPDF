@@ -608,11 +608,7 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    let confirm_discard = move || {
-        web_sys::window().and_then(|w| w.confirm_with_message(
-            if lang.get_untracked() == Lang::En { "Discard unsaved changes?" } else { "Хадгалаагүй өөрчлөлтүүдийг орхих уу?" }
-        ).ok()).unwrap_or(false)
-    };
+    let (closing, set_closing) = signal(None::<String>);
     Effect::new(move |_| {
         let dirty = tabs.with(|list| list.iter().any(|t| t.dirty));
         let english = lang.get() == Lang::En;
@@ -624,23 +620,23 @@ pub fn App() -> impl IntoView {
     let request_quit = move || {
         wasm_bindgen_futures::spawn_local(async { let _ = tauri_api::quit_app().await; });
     };
+    let remove_tab = move |id: String| {
+        set_closing.set(None);
+        let mut list = tabs.get_untracked();
+        let Some(index) = list.iter().position(|t|t.id == id) else { return };
+        list.remove(index);
+        let next = list.get(index).or_else(||list.last()).map(|t|t.id.clone()).unwrap_or_else(||"home".into());
+        if list.is_empty() { storage_remove(SESSION_STORAGE_KEY); }
+        batch(move || {
+            set_tabs.set(list);
+            if active_tab_id.get_untracked()==id { set_active_tab_id.set(next); }
+        });
+    };
     let close_tab = move |id: String| {
-        if tabs.with_untracked(|list| list.iter().any(|t| t.id == id && t.dirty))
-            && !confirm_discard() {
-            return;
-        }
-        set_tabs.update(|list| list.retain(|t| t.id != id));
-        if active_tab_id.get_untracked() == id {
-            let fallback = tabs.with_untracked(|list| {
-                list.last()
-                    .map(|t| t.id.clone())
-                    .unwrap_or_else(|| "home".to_string())
-            });
-            set_active_tab_id.set(fallback);
-        }
-        if tabs.with_untracked(|l| l.is_empty()) {
-            storage_remove(SESSION_STORAGE_KEY);
-        }
+        let dirty = tabs.with_untracked(|list| list.iter().any(|t| t.id == id && t.dirty));
+        let draft = active_tab_id.get_untracked()==id && web_sys::window().and_then(|w|w.document())
+            .and_then(|d| d.query_selector("[data-pending-edit=true]").ok().flatten()).is_some();
+        if dirty || draft { set_closing.set(Some(id)); } else { remove_tab(id); }
     };
 
     // Startup files + Tauri events (file association, System Tray, OS drag-and-drop)
@@ -728,6 +724,11 @@ pub fn App() -> impl IntoView {
                         .unwrap_or_default();
                     let in_input = tag == "INPUT" || tag == "TEXTAREA" || tag == "SELECT";
 
+                    if closing.get_untracked().is_some() {
+                        if key=="Escape" {set_closing.set(None);}
+                        e.prevent_default();
+                        return;
+                    }
                     if ctrl && key.eq_ignore_ascii_case("k") {
                         e.prevent_default();
                         set_palette_open.update(|v| *v = !*v);
@@ -849,6 +850,16 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app-shell">
+            <Show when=move || closing.get().is_some()>
+                <div class="close-shade">
+                    <section class="close-card" role="alertdialog" aria-modal="true">
+                        <strong>{move || if lang.get()==Lang::Mn {"Хадгалалгүй хаах уу?"} else {"Close without saving?"}}</strong>
+                        <p>{move || if lang.get()==Lang::Mn {"Хаавал хадгалаагүй өөрчлөлтүүд устах болно."}else{"Unsaved changes will be lost."}}</p>
+                        <button class="btn" on:click=move |_|set_closing.set(None)>{move || if lang.get()==Lang::Mn {"Буцах"} else {"Cancel"}}</button>
+                        <button class="btn btn-danger" on:click=move |_|if let Some(id)=closing.get_untracked(){remove_tab(id)}>{move || if lang.get()==Lang::Mn {"Хадгалахгүй хаах"}else{"Discard and close"}}</button>
+                    </section>
+                </div>
+            </Show>
             // Top Chrome Bar (Acrobat-style multi-tab navigation)
             <header class="chrome-bar">
                 <div class="chrome-left">
@@ -930,11 +941,12 @@ pub fn App() -> impl IntoView {
                                 view! {
                                     <div
                                         class=move || if active_tab_id.get() == tid { "doc-tab active" } else { "doc-tab" }
-                                        on:click=move |_| set_active_tab_id.set(tid_click.clone())
                                     >
+                                        <button type="button" class="tab-focus" on:click=move |_| set_active_tab_id.set(tid_click.clone())>
                                         {svg_icon(IC_STAR, 12, "#f59e0b")}
                                         <span class="doc-tab-name">{fname}</span>
                                         {dirty.then(|| view! { <span title="Unsaved edits" style="color:#f59e0b;font-weight:700">"●"</span> })}
+                                        </button>
                                         <button
                                             type="button"
                                             class="doc-tab-close"
