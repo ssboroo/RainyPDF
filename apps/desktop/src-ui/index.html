@@ -6,21 +6,29 @@
     <title>RAINY PDF</title>
     <link data-trunk rel="css" href="styles.css" />
     <link data-trunk rel="copy-file" href="public/logo.png" />
+    <link data-trunk rel="copy-file" href="public/liquid.webp" />
     <link data-trunk rel="rust" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals" />
   </head>
   <body>
     <div id="rainy-splash" class="rainy-identity" role="status">
-      <img width="70" height="70" src="/logo.png" alt="" />
-      <h1>RAINY PDF</h1>
-      <p><span lang="mn">Хөгжүүлсэн</span><span lang="en">Developed by</span> <strong>RAINY</strong></p>
-      <dl>
-        <dt><span lang="mn">Цахим шуудан</span><span lang="en">Email</span></dt>
-        <dd>business@rainy.studio</dd>
-        <dt>Telegram</dt><dd>@boroobro</dd>
-        <dt><span lang="mn">Утас</span><span lang="en">Phone</span></dt><dd>90220101</dd>
-      </dl>
-      <div class="rainy-progress"></div>
-      <small><span lang="mn">Ачаалж байна…</span><span lang="en">Loading…</span></small>
+      <div class="water-field" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div class="launch-center">
+        <div class="glass-logo">
+          <div class="water-ring"></div>
+          <img src="/logo.png" alt="" />
+        </div>
+        <h1>RAINY <b>PDF</b></h1>
+        <p><span lang="mn">Хөгжүүлсэн</span><span lang="en">Developed by</span> <strong>RAINY</strong></p>
+        <div class="rainy-progress"></div>
+        <small><span lang="mn">Ачаалж байна…</span><span lang="en">Loading…</span></small>
+      </div>
+      <footer class="rainy-contacts">
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>business@rainy.studio</span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11 22 3l-4 18-7-6-4 3v-5zM7 13l9-6-5 8"/></svg>@boroobro</span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q0-2 2-2h3l2 6-3 2q2 5 7 7l2-3 6 2v3q0 3-3 3C10 21 3 14 3 4Z"/></svg>90220101</span>
+      </footer>
     </div>
     <dialog id="rainy-about" class="rainy-identity" aria-label="RAINY PDF">
       <img width="70" height="70" src="/logo.png" alt="" />

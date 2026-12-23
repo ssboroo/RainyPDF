@@ -27,7 +27,10 @@ jobs:
               page = browser.new_page(viewport={"width":1380,"height":890})
               icon = base64.b64encode(Path("public/logo.png").read_bytes()).decode()
               page.set_content(Path("index.html").read_text().replace("/logo.png","data:image/png;base64,"+icon))
-              page.add_style_tag(content=Path("styles.css").read_text())
+              water = base64.b64encode(Path("public/liquid.webp").read_bytes()).decode()
+              page.add_style_tag(content=Path("styles.css").read_text().replace("/liquid.webp","data:image/webp;base64,"+water))
+              page.wait_for_function("document.querySelector('#rainy-splash img').naturalWidth > 0")
+              page.wait_for_function("getComputedStyle(document.querySelector('.glass-logo')).opacity === '1'")
               for name in ["rainy-splash","rainy-about"]:
                   if name == "rainy-about":
                       page.evaluate('document.documentElement.dataset.ready="true"')
@@ -38,11 +41,6 @@ jobs:
                   for lang, label in [("en","Developed by"),("mn","Хөгжүүлсэн")]:
                       page.evaluate("(l)=>document.documentElement.lang=l",lang)
                       assert all(k in el.inner_text() for k in [label,"RAINY","business@rainy.studio","@boroobro","90220101"])
-                  el.screenshot(path=name+".png")
               page.keyboard.press("Escape")
               assert not page.locator("dialog").is_visible()
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RAINY-PDF-UI
-          path: apps/desktop/src-ui/rainy-*.png

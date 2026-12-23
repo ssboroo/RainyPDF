@@ -3075,20 +3075,78 @@ html[lang="en"] .rainy-identity [lang="mn"] { display: none; }
 }
 .rainy-identity dt, .rainy-identity small { color: #536788; }
 .rainy-identity dd { margin: 0; text-align: right; font-weight: 600; }
-#rainy-splash {
-  position: fixed; inset: 0; z-index: 100000;
-  display: grid; place-items: center; align-content: center;
-  background: radial-gradient(ellipse at bottom, #eaf3ff, #fff 72%);
-}
-html[data-ready] #rainy-splash { animation: rainy-exit .25s ease 2.2s forwards; }
-.rainy-progress { width: 160px; height: 3px; overflow: hidden; margin-bottom: 9px; background: #dfeafe; border-radius: 2px; }
-.rainy-progress::after { content: ""; display: block; height: 100%; width: 48%; background: #134fe5; animation: rainy-slide 1.1s ease-in-out infinite alternate; }
-@keyframes rainy-slide { to { transform: translateX(110%); } }
-@keyframes rainy-exit { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 #rainy-about { margin: auto; padding: 32px 38px; border: 0; border-radius: 22px; box-shadow: 0 24px 96px #09204944; }
 #rainy-about::backdrop { background: #0a204b66; backdrop-filter: blur(4px); }
 #rainy-about button { color: white; background: #144de9; border: 0; padding: 10px 38px; border-radius: 10px; cursor: pointer; margin-top: 16px; }
+
+/* Liquid Glass startup */
+#rainy-splash {
+  --bar-height: clamp(66px, 10vh, 104px);
+  --mark: min(30vh, 22vw, 312px);
+  position: fixed; inset: 0; z-index: 100000;
+  display: grid; grid-template-rows: 1fr var(--bar-height);
+  overflow: hidden; isolation: isolate;
+  background: white; color: #0a204b;
+}
+.water-field { position: absolute; inset: 0 0 var(--bar-height); overflow: hidden; z-index: -1; }
+.water-field::before {
+  content: ""; position: absolute; inset: -3%;
+  background: white url("/liquid.webp") center bottom / 100% 100% no-repeat;
+  animation: drift 4s ease-in-out infinite alternate;
+}
+.water-field i {
+  position: absolute; top: 15%; left: 9%; width: 3.6vh; aspect-ratio: 1;
+  border-radius: 70% 12% 70% 70%; transform: rotate(-45deg);
+  background: radial-gradient(ellipse at 25% 70%, #fff 3%, #ffffff38 33%, #73c0ff73 67%, #fff 91%);
+  border: 1px solid #68adfa91;
+  box-shadow: inset -2px 2px 3px #fff, inset 2px -2px 4px #288efa7a, -5px 6px 8px #1577ed22;
+  animation: falling 3s ease-in-out infinite alternate;
+}
+.water-field i:nth-child(2) { top: 27%; left: 89%; width: 4.1vh; animation-delay: -.7s; }
+.water-field i:nth-child(3) { top: 55%; left: 92%; width: 5.3vh; animation-delay: -1.5s; }
+.water-field i:nth-child(4) { top: 77%; left: 12%; width: 5.4vh; animation-delay: -2s; }
+.water-field i:nth-child(n+5) { border-radius: 50%; width: 1.6vh; }
+.water-field i:nth-child(5) { top: 40%; left: 4%; }
+.water-field i:nth-child(6) { top: 83%; left: 79%; animation-delay: -2s; }
+.water-field i:nth-child(7) { top: 51%; left: 15%; animation-delay: -1s; }
+.water-field i:nth-child(8) { top: 16%; left: 94%; }
+.launch-center { align-self: center; justify-self: center; padding-bottom: 4vh; line-height: 1.16; }
+.glass-logo {
+  width: var(--mark); height: var(--mark); position: relative;
+  margin: 0 auto 7vh; animation: reveal .55s ease-out both;
+}
+.glass-logo img { width: 100%; height: 100%; display: block; border-radius: 23%; box-shadow: 0 1vh 3vh #0970ff38; }
+.glass-logo::after { content: ""; position: absolute; inset: 0; border-radius: 23%; box-shadow: inset 0 .45vh .8vh #ffffff75; }
+.water-ring, .water-ring::after {
+  position: absolute; inset: 86% -32% -15%; border-radius: 50%;
+  box-shadow: inset 0 0 1.6vh #4ea6ff55, 0 0 1.5vh #2990ff30;
+  animation: ripple 2s ease-out infinite; z-index: -1;
+}
+.water-ring::after { content: ""; inset: 12%; animation-delay: -.7s; }
+#rainy-splash h1 { margin: 0; font: 900 min(9.6vh, 8.1vw, 110px)/1 system-ui,sans-serif; letter-spacing: -.045em; }
+#rainy-splash h1 b { color: #074cee; font-weight: 900; }
+#rainy-splash p { font-size: clamp(16px, 2.85vh, 32px); margin-top: 1.2vh; }
+#rainy-splash small { font-size: clamp(14px, 2.2vh, 24px); color: #0d2349; }
+.rainy-progress { margin: 4.6vh auto 2.3vh; background: #c8e5ff; height: clamp(8px, 1.55vh, 18px); width: 89%; border-radius: 24px; overflow: hidden; }
+.rainy-progress::after {
+  content: ""; display: block; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg,#0340ef,#009aff);
+  width: 68%; animation: fill-start .85s ease-out both;
+}
+html[data-ready] .rainy-progress::after { animation: fill-ready 2s ease-in-out forwards; }
+html[data-ready] #rainy-splash { animation: rainy-exit .32s ease 2.2s forwards; }
+.rainy-contacts { display: flex; align-items: center; justify-content: center; background: #fff; font-size: clamp(15px,1.65vw,28px); font-weight: 550; letter-spacing: -.015em; }
+.rainy-contacts span { display: flex; align-items: center; gap: .62em; padding-inline: 3.4vw; }
+.rainy-contacts span + span { border-left: 1px solid #9caec9; }
+.rainy-contacts svg { width: 1.34em; height: 1.34em; fill: none; stroke: #0752f8; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+@keyframes reveal { from { opacity: 0; transform: translateY(9px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes falling { to { transform: translateY(2.6vh) rotate(-45deg); } }
+@keyframes drift { from { transform: translate(-1%,1%); } to { transform: translate(1%,-1.4%); } }
+@keyframes ripple { from { transform: scale(.7); opacity: 1; } to { transform: scale(1.24); opacity: 0; } }
+@keyframes fill-start { from { width: 0; } to { width: 68%; } }
+@keyframes fill-ready { 0% { width: 68%; } 100% { width: 100%; } }
+@keyframes rainy-exit { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .rainy-progress::after { animation: none; width: 100%; }
+  #rainy-splash *, #rainy-splash *::after, #rainy-splash *::before { animation: none !important; }
   html[data-ready] #rainy-splash { animation-duration: .01s; }
 }

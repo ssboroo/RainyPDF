@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [build/rainy-windows-x64]
-    paths: ['apps/**', 'crates/**', 'Cargo.toml', 'packaging/macos/**', '.github/workflows/macos.yml']
+    paths: ['packaging/macos/**']
 permissions:
   contents: read
 jobs:
