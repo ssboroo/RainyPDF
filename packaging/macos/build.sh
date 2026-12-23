@@ -20,7 +20,7 @@ cd "$root"
 app="target/universal-apple-darwin/release/bundle/macos/RAINY PDF.app"
 name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
 bin="$app/Contents/MacOS/$name"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
 mkdir -p "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 cp crates/pdf-core/fonts/LICENSE.txt "$app/Contents/Resources/FONT-LICENSE.txt"
@@ -44,7 +44,7 @@ hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$tmp/mounted"
 trap 'hdiutil detach "$tmp/mounted" && rm -rf "$tmp"' EXIT
 mounted="$tmp/mounted/RAINY PDF.app"
 codesign --verify --deep --strict "$mounted"
-lipo -verify_arch arm64 x86_64 "$mounted/Contents/MacOS/$name"
+lipo "$mounted/Contents/MacOS/$name" -verify_arch arm64 x86_64
 test "$(readlink "$tmp/mounted/Applications")" = /Applications
 hdiutil detach "$tmp/mounted"
 trap 'rm -rf "$tmp"' EXIT
