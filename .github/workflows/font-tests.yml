@@ -1,0 +1,24 @@
+name: RAINY PDF text and UI tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/rainy-fonts]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          workspaces: |
+            .
+            apps/desktop/src-ui
+      - run: cargo test -p pdf-core --test engine_tests
+      - run: cargo check --manifest-path apps/desktop/src-ui/Cargo.toml --target wasm32-unknown-unknown

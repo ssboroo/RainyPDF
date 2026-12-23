@@ -1312,91 +1312,6 @@ pub fn inspect_page_elements(path: &Path, page_1based: u32) -> Result<PageEditab
     Ok(content)
 }
 
-fn ensure_edit_standard_font(
-    doc: &mut Document,
-    page_id: ObjectId,
-    family: &str,
-    bold: bool,
-    italic: bool,
-) -> Result<String> {
-    let (key, base_font) = match (family, bold, italic) {
-        ("serif", true, true) => ("PBEditTimesBI", "Times-BoldItalic"),
-        ("serif", true, false) => ("PBEditTimesB", "Times-Bold"),
-        ("serif", false, true) => ("PBEditTimesI", "Times-Italic"),
-        ("serif", false, false) => ("PBEditTimes", "Times-Roman"),
-        ("mono", true, true) => ("PBEditCourBI", "Courier-BoldOblique"),
-        ("mono", true, false) => ("PBEditCourB", "Courier-Bold"),
-        ("mono", false, true) => ("PBEditCourI", "Courier-Oblique"),
-        ("mono", false, false) => ("PBEditCour", "Courier"),
-        (_, true, true) => ("PBEditHelvBI", "Helvetica-BoldOblique"),
-        (_, true, false) => ("PBEditHelvB", "Helvetica-Bold"),
-        (_, false, true) => ("PBEditHelvI", "Helvetica-Oblique"),
-        (_, false, false) => ("PBEditHelv", "Helvetica"),
-    };
-
-    let res_obj = {
-        let pd = doc.get_object(page_id)?.as_dict()?;
-        match pd.get(b"Resources").ok() {
-            Some(Object::Reference(r)) => doc
-                .get_object(*r)
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned(),
-            Some(Object::Dictionary(d)) => Some(d.clone()),
-            _ => None,
-        }
-    };
-    let mut resources = res_obj.unwrap_or_default();
-    let mut fonts = match resources.get(b"Font").ok() {
-        Some(Object::Reference(r)) => doc
-            .get_object(*r)
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-        Some(Object::Dictionary(d)) => d.clone(),
-        _ => lopdf::Dictionary::new(),
-    };
-
-    if fonts.get(key.as_bytes()).is_err() {
-        let font_id = doc.add_object(dictionary! {
-            "Type" => "Font",
-            "Subtype" => "Type1",
-            "BaseFont" => base_font,
-            "Encoding" => "WinAnsiEncoding",
-        });
-        fonts.set(key.as_bytes(), Object::Reference(font_id));
-        resources.set("Font", Object::Dictionary(fonts));
-        if let Ok(pd) = doc.get_object_mut(page_id).and_then(Object::as_dict_mut) {
-            pd.set("Resources", Object::Dictionary(resources));
-        }
-    }
-    Ok(key.to_string())
-}
-
-/// Encode UTF-8 text cleanly into WinAnsi (Windows-1252) bytes for Standard-14 Type1 fonts.
-fn encode_winansi_bytes(text: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    for ch in text.chars() {
-        let b = match ch {
-            '\u{0020}'..='\u{007E}' | '\u{00A0}'..='\u{00FF}' => ch as u8,
-            '\u{20AC}' => 0x80, // €
-            '\u{2018}' => 0x91, // ‘
-            '\u{2019}' => 0x92, // ’
-            '\u{201C}' => 0x93, // “
-            '\u{201D}' => 0x94, // ”
-            '\u{2022}' => 0x95, // •
-            '\u{2013}' => 0x96, // –
-            '\u{2014}' => 0x97, // —
-            '\u{2122}' => 0x99, // ™
-            '\t' => b' ',
-            _ => b'?',
-        };
-        out.push(b);
-    }
-    out
-}
-
 fn blank_text_operations(ops: &mut [Operation], op_indices: &[usize]) -> Result<()> {
     for &idx in op_indices {
         if idx >= ops.len() {
@@ -1430,9 +1345,8 @@ fn append_replacement_text_ops(
     px: f32,
     py: f32,
     color: RgbColor,
-    new_text: &str,
+    lines: Vec<Object>,
 ) {
-    let lines: Vec<&str> = new_text.split('\n').collect();
     let line_leading = size * 1.2;
 
     ops.push(Operation::new("q", vec![]));
@@ -1448,15 +1362,11 @@ fn append_replacement_text_ops(
     ops.push(Operation::new("TL", vec![line_leading.into()]));
     ops.push(Operation::new("Td", vec![px.into(), py.into()]));
 
-    for (line_idx, line) in lines.iter().enumerate() {
+    for (line_idx, line) in lines.into_iter().enumerate() {
         if line_idx > 0 {
             ops.push(Operation::new("T*", vec![]));
         }
-        let encoded = encode_winansi_bytes(line.trim_end_matches('\r'));
-        ops.push(Operation::new(
-            "Tj",
-            vec![Object::String(encoded, lopdf::StringFormat::Literal)],
-        ));
+        ops.push(Operation::new("Tj", vec![line]));
     }
     ops.push(Operation::new("ET", vec![]));
     ops.push(Operation::new("Q", vec![]));
@@ -1467,7 +1377,7 @@ fn append_replacement_text_ops(
 ///   no leftover kerning fragments remain behind!
 /// - If `new_text` is empty, the entire line is cleanly removed from the PDF.
 /// - Otherwise, the line is rewritten in-place at the exact original (or moved) coordinates
-///   using a Standard-14 font matching the original font family (Times / Helvetica / Courier).
+///   using the original PDF encoding or a compatible embedded Unicode font.
 #[allow(clippy::too_many_arguments)]
 pub fn edit_text_block_in_place(
     input: &Path,
@@ -1480,6 +1390,23 @@ pub fn edit_text_block_in_place(
     new_color: Option<RgbColor>,
     bold: bool,
     output: &Path,
+) -> Result<()> {
+    edit_text_block_in_place_with_font(input,page_1based,op_index,new_text,new_font_size,new_x_norm,new_y_norm,new_color,bold,output, "")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn edit_text_block_in_place_with_font(
+    input: &Path,
+    page_1based: u32,
+    op_index: usize,
+    new_text: &str,
+    new_font_size: Option<f32>,
+    new_x_norm: Option<f32>,
+    new_y_norm: Option<f32>,
+    new_color: Option<RgbColor>,
+    bold: bool,
+    output: &Path,
+    choice: &str,
 ) -> Result<()> {
     let mut doc = Document::load(input)?;
     let pages = doc.get_pages();
@@ -1507,13 +1434,14 @@ pub fn edit_text_block_in_place(
     blank_text_operations(&mut content.operations, &target_block.op_indices)?;
 
     if !new_text.trim().is_empty() {
-        let font_key = ensure_edit_standard_font(
-            &mut doc,
-            page_id,
-            &target_block.font_family,
-            bold,
-            target_block.is_italic,
-        )?;
+        let font = if choice.is_empty() && bold == target_block.is_bold {
+            crate::fonts::reuse(&doc, page_id, &target_block.font_name, new_text)
+        } else { None };
+        let font = match font {
+            Some(f) => f,
+            None => crate::fonts::prepare(&mut doc, page_id, new_text, choice, &target_block.font_name,
+                &target_block.font_family, bold, target_block.is_italic)?,
+        };
         let size = new_font_size
             .unwrap_or(target_block.eff_size)
             .clamp(4.0, 144.0);
@@ -1529,12 +1457,12 @@ pub fn edit_text_block_in_place(
 
         append_replacement_text_ops(
             &mut content.operations,
-            &font_key,
+            &font.key,
             size,
             px,
             py,
             color,
-            new_text,
+            font.lines,
         );
     }
 
@@ -1581,9 +1509,9 @@ pub fn find_and_replace_text(
             .unwrap_or(0);
 
         // First try strict native replacement (None fallback -> never writes corrupted '?' glyphs).
-        let native_hits = doc
-            .replace_partial_text(p, find, replace, None)
-            .unwrap_or(0);
+        let native_hits = if find.is_ascii() && replace.is_ascii() {
+            doc.replace_partial_text(p, find, replace, None).unwrap_or(0)
+        } else { 0 };
         if native_hits > 0 {
             replaced += native_hits;
             if native_hits >= before_occ || replace.contains(find) {
@@ -1616,21 +1544,16 @@ pub fn find_and_replace_text(
                 continue;
             }
             if !updated.trim().is_empty() {
-                let font_key = ensure_edit_standard_font(
-                    &mut doc,
-                    page_id,
-                    &lb.font_family,
-                    lb.is_bold,
-                    lb.is_italic,
-                )?;
+                let font = crate::fonts::prepare(&mut doc, page_id, &updated, "", &lb.font_name,
+                    &lb.font_family, lb.is_bold, lb.is_italic)?;
                 append_replacement_text_ops(
                     &mut content.operations,
-                    &font_key,
+                    &font.key,
                     lb.eff_size.clamp(4.0, 144.0),
                     lb.x0,
                     lb.y_baseline,
                     lb.color,
-                    &updated,
+                    font.lines,
                 );
             }
             page_hits += occ;

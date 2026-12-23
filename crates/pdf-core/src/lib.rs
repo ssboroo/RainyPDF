@@ -2,6 +2,7 @@
 
 pub mod annotate;
 mod mn_font;
+pub mod fonts;
 pub mod compress;
 pub mod convert;
 pub mod edit_in_place;

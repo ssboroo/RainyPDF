@@ -104,7 +104,7 @@ fn ensure_alpha_extgstate(doc: &mut Document, page_id: ObjectId, alpha: f32) -> 
     Ok(gs_key)
 }
 
-fn ensure_resource_entry(
+pub(crate) fn ensure_resource_entry(
     doc: &mut Document,
     page_id: ObjectId,
     category: &[u8],
@@ -113,16 +113,18 @@ fn ensure_resource_entry(
 ) -> Result<()> {
     // Resolve or create page's own /Resources dictionary (clone if inherited/indirect so we don't mutate shared dicts unexpectedly)
     let res_obj = {
-        let page_dict = doc.get_object(page_id)?.as_dict()?;
-        match page_dict.get(b"Resources").ok() {
-            Some(Object::Reference(r)) => doc
-                .get_object(*r)
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned(),
-            Some(Object::Dictionary(d)) => Some(d.clone()),
-            _ => None,
+        let mut node = page_id;
+        let mut resources = None;
+        for _ in 0..64 {
+            let page = doc.get_object(node)?.as_dict()?;
+            if let Ok(entry) = page.get(b"Resources") {
+                resources = Some(doc.dereference(entry)?.1.as_dict()?.clone());
+                break;
+            }
+            let Ok(parent) = page.get(b"Parent").and_then(Object::as_reference) else { break };
+            node = parent;
         }
+        resources
     };
 
     let mut resources = res_obj.unwrap_or_default();
@@ -158,6 +160,21 @@ pub fn add_text_annotation(
     color: RgbColor,
     output: &Path,
 ) -> Result<()> {
+    add_text_annotation_with_font(input,page_1based,text,x_norm,y_norm,font_size,color,output, "")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn add_text_annotation_with_font(
+    input: &Path,
+    page_1based: u32,
+    text: &str,
+    x_norm: f32,
+    y_norm: f32,
+    font_size: f32,
+    color: RgbColor,
+    output: &Path,
+    choice: &str,
+) -> Result<()> {
     if text.trim().is_empty() {
         return Err(PdfError::InvalidInput("Text cannot be empty".into()));
     }
@@ -171,8 +188,8 @@ pub fn add_text_annotation(
         });
     };
 
-    let unicode = (!text.is_ascii()).then(|| crate::mn_font::embed(&mut doc));
-    let font_name = annotation_font(&mut doc, page_id, unicode, false)?;
+    let font = crate::fonts::prepare(&mut doc, page_id, text, choice, "", "sans", false, false)?;
+    let font_name = font.key;
     let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
     let size = font_size.clamp(6.0, 96.0);
     let x_pt = x_norm.clamp(0.0, 0.98) * page_w;
@@ -181,7 +198,7 @@ pub fn add_text_annotation(
 
     let mut content = doc.get_and_decode_page_content(page_id)?;
     content.operations.push(Operation::new("q", vec![]));
-    for line in text.lines() {
+    for line in font.lines {
         content.operations.push(Operation::new("BT", vec![]));
         content.operations.push(Operation::new(
             "rg",
@@ -196,7 +213,7 @@ pub fn add_text_annotation(
             .push(Operation::new("Td", vec![x_pt.into(), y_pt.into()]));
         content
             .operations
-            .push(Operation::new("Tj", vec![annotation_text(line, unicode)]));
+            .push(Operation::new("Tj", vec![line]));
         content.operations.push(Operation::new("ET", vec![]));
         y_pt -= size * 1.28;
     }

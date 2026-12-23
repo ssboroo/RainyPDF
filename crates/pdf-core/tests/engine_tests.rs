@@ -1084,3 +1084,22 @@ fn kerning_line_merge_exact_widths_and_unified_edit_replace() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rainy_mongolian_roundtrip() {
+    let dir = temp_dir("rainy_unicode");
+    let a = dir.join("source.pdf");
+    let b = dir.join("added.pdf");
+    let c = dir.join("edited.pdf");
+    let d = dir.join("replaced.pdf");
+    create_sample_pdf(&a, 1).unwrap();
+    let color = RgbColor { r: 0., g: 0., b: 0. };
+    pdf_core::annotate::add_text_annotation_with_font(&a, 1, "Өвөл Үүл Ёс", 0.15, 0.63, 15., color, &b, "RAINY Sans").unwrap();
+    let page = inspect_page_elements(&b, 1).unwrap();
+    let block = page.text_blocks.iter().find(|t| t.text.contains("Өвөл Үүл Ёс")).expect("Mongolian text must be selectable");
+    edit_text_block_in_place(&b, 1, block.op_index, "Монгол Өө Үү Ёё", None, None, None, None, false, &c).unwrap();
+    assert!(extract_text(&c,Some(&[1])).unwrap().contains("Монгол Өө Үү Ёё"));
+    assert_eq!(find_and_replace_text(&c, "Монгол", "Зүүн", None, &d).unwrap(), 1);
+    assert!(extract_text(&d,Some(&[1])).unwrap().contains("Зүүн Өө Үү Ёё"));
+    assert!(render_page_png(&d,1,1.).unwrap().width > 400);
+}
