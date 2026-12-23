@@ -711,6 +711,9 @@ pub fn App() -> impl IntoView {
         if let Some(win) = web_sys::window() {
             let closure = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
                 move |e: web_sys::KeyboardEvent| {
+                    if web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("rainy-about")).is_some_and(|el| el.has_attribute("open")) {
+                        return;
+                    }
                     let ctrl = e.ctrl_key() || e.meta_key();
                     let key = e.key();
                     let tag = e
@@ -863,6 +866,15 @@ pub fn App() -> impl IntoView {
                                 </button>
                                 <button type="button" on:click=move |_| { set_menu_open.set(false); set_shortcuts_open.set(true); }>
                                     "Keyboard Shortcuts (?)"
+                                </button>
+                                <button type="button" on:click=move |_| {
+                                    set_menu_open.set(false);
+                                    if let Some(dialog) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("rainy-about"))
+                                        .and_then(|el| el.dyn_into::<web_sys::HtmlDialogElement>().ok()) {
+                                        let _ = dialog.show_modal();
+                                    }
+                                }>
+                                    "About RAINY PDF"
                                 </button>
                                 <div class="dropdown-divider" />
                                 <button type="button" style="color:var(--danger)" on:click=move |_| {

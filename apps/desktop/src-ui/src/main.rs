@@ -21,13 +21,14 @@ fn main() {
     } else {
         leptos::mount::mount_to_body(mn::app::App);
     }
-    let document = web_sys::window().unwrap().document().unwrap();
-    if let Ok(Some(heading)) = document.query_selector(".hero-title") {
-        let title = heading.text_content().unwrap_or_default();
-        if title == "Өнөөдөр ямар ажил хийх вэ?" || title == "What would you like to work on today?" {
-            wasm_bindgen_futures::spawn_local(async move {
+    let _ = root.set_attribute("data-ready", "true");
+    wasm_bindgen_futures::spawn_local(async move {
+        let document = web_sys::window().unwrap().document().unwrap();
+        if let Ok(Some(heading)) = document.query_selector(".hero-title") {
+            let title = heading.text_content().unwrap_or_default();
+            if title == "Өнөөдөр ямар ажил хийх вэ?" || title == "What would you like to work on today?" {
                 let _ = tauri_api::tauri_invoke_unit("cmd_ui_ready", &serde_json::json!({"english": english})).await;
-            });
+            }
         }
-    }
+    });
 }
