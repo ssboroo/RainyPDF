@@ -3219,3 +3219,6 @@ html[data-ready] #rainy-splash { animation: rainy-exit .14s ease .96s forwards; 
 .live-grid {display:grid;color:#111;border:1px solid #384054}
 .live-grid input {min-width:0;min-height:0;width:100%;height:100%;font:inherit;color:inherit;background:transparent;border:0.5px solid #384054;padding:0 4px}
 .live-grid input:focus {background:#eef5ff;outline:2px solid #125aff;z-index:1}
+.width-grip {position:absolute;right:-6px;top:50%;transform:translateY(-50%);background:#126aff;border:2px solid white;width:12px;height:24px;border-radius:8px;cursor:ew-resize;touch-action:none;padding:0}
+.text-drag:not(.type-box) {line-height:1.2}
+#rainy-type {overflow-wrap:anywhere;white-space:pre-wrap}

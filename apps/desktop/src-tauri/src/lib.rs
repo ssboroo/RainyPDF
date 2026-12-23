@@ -842,9 +842,10 @@ async fn cmd_edit_text_block(
     bold: bool,
     output: String,
     font: Option<String>,
+    additional: Vec<usize>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        pdf_core::edit_in_place::edit_text_block_in_place_with_font(
+        pdf_core::edit_in_place::edit_paragraph(
             &PathBuf::from(input),
             page,
             op_index,
@@ -856,6 +857,7 @@ async fn cmd_edit_text_block(
             bold,
             &PathBuf::from(output),
             font.as_deref().unwrap_or_default(),
+            &additional,
         )
     })
     .await

@@ -1208,3 +1208,18 @@ fn moved_grid_keeps_mongolian_cells() {
     assert!(text.contains("Өглөө") && text.contains("Үдэш"));
     assert!(render_page_png(&b,1,1.).is_ok());
 }
+
+#[test]
+fn paragraph_reflow_only_replaces_selected_lines() {
+    let dir=temp_dir("paragraph");
+    let a=dir.join("a.pdf");
+    let b=dir.join("b.pdf");
+    let c=dir.join("c.pdf");
+    create_sample_pdf(&a,1).unwrap();
+    add_text_annotation(&a,1,"Alpha\nBeta\nGamma",0.1,0.62,14.,RgbColor{r:0.,g:0.,b:0.},&b).unwrap();
+    let lines=inspect_page_elements(&b,1).unwrap().text_blocks;
+    let idx=|word:&str|lines.iter().find(|t|t.text.contains(word)).unwrap().op_index;
+    pdf_core::edit_in_place::edit_paragraph(&b,1,idx("Alpha"),"Эхний мөр\nДараагийн мөр",None,None,None,None,false,&c,"RAINY Sans",&[idx("Beta")]).unwrap();
+    let t=extract_text(&c,Some(&[1])).unwrap();
+    assert!(t.contains("Эхний мөр") && t.contains("Дараагийн мөр") && t.contains("Gamma") && !t.contains("Beta") && !t.contains("Alpha"));
+}

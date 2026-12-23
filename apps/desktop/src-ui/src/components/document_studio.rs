@@ -298,10 +298,37 @@ fn measure_text_width_at_100px(
         let ctx = guard.as_ref()?;
         let style = if is_italic { "italic " } else { "" };
         let weight = if is_bold { "700 " } else { "400 " };
-        let font_spec = format!("{style}{weight}100px {}", css_font_family(family));
+        let css=if let Some(name)=family.strip_prefix("font:"){ preview_font(name) }else{css_font_family(family).to_string()};
+        let font_spec = format!("{style}{weight}100px {css}");
         ctx.set_font(&font_spec);
         ctx.measure_text(text).ok().map(|m| m.width() as f32)
     })
+}
+
+// Preserve explicit breaks and split a single overlong word when necessary.
+fn fit_lines(text:&str, width:f32, size:f32, font:&str, bold:bool)->String {
+    let max=width.max(size)*100./size.max(1.);
+    let fits=|line:&str| measure_text_width_at_100px(line,font,bold,false).unwrap_or(0.)<=max;
+    let mut result=Vec::new();
+    for line in text.split('\n') {
+        if fits(line) {result.push(line.to_owned());continue;}
+        let mut row=String::new();
+        for word in line.split_inclusive(' ') {
+            if !row.is_empty() && !fits(&format!("{row}{}",word.trim_end())) {
+                result.push(row.trim_end().to_owned());
+                row.clear();
+            }
+            if fits(word.trim_end()) {row.push_str(word);continue;}
+            for c in word.chars() {
+                if !row.is_empty() && !fits(&format!("{row}{c}")) {
+                    result.push(std::mem::take(&mut row));
+                }
+                row.push(c);
+            }
+        }
+        result.push(row.trim_end().to_owned());
+    }
+    result.join("\n")
 }
 
 fn copy_to_clipboard(text: &str) -> bool {
@@ -1224,6 +1251,48 @@ pub fn DocumentStudio(
     };
 
     let (move_to,set_move_to) = signal(None::<NormPoint>);
+    let (box_width,set_box_width)=signal(0.44f32);
+    let (line_width,set_line_width)=signal(None::<f32>);
+    let (joined,set_joined)=signal(Vec::<usize>::new());
+    let join_line=move |_| {
+        let Some(tb)=selected_text_block.get_untracked() else {return};
+        let Some(page)=editable_content.get_untracked() else {return};
+        let ids=joined.get_untracked();
+        let last=page.text_blocks.iter().find(|v|Some(&v.op_index)==ids.last()).unwrap_or(&tb);
+        if let Some(next)=page.text_blocks.iter().filter(|v| v.y>last.y+last.height*0.35
+            && v.y<last.y+last.height*2.7 && (v.x-tb.x).abs()<0.08 && !ids.contains(&v.op_index))
+            .min_by(|a,b|a.y.total_cmp(&b.y)) {
+            set_joined.update(|v|v.push(next.op_index));
+            set_edit_block_value.update(|t|{t.push(' ');t.push_str(&next.text);});
+            set_line_width.set(Some(line_width.get_untracked().unwrap_or(tb.width).max(next.width).min(1.-tb.x)));
+        } else {on_status.run((StatusKind::Idle,"No adjacent line found".into()));}
+    };
+    let resize_origin=StoredValue::new(None::<(bool,f32)>);
+    let start_width=move |ev:leptos::ev::PointerEvent| {
+        ev.stop_propagation();
+        ev.prevent_default();
+        let editing=quick_mode.get_untracked()==QuickMode::EditContent;
+        let x=if editing {move_to.get_untracked().map(|p|p.x).unwrap_or_else(||selected_text_block.with_untracked(|v|v.as_ref().map_or(0.,|b|b.x)))} else {text_pos.get_untracked().x};
+        if let Some(el)=ev.current_target().and_then(|t|t.dyn_into::<web_sys::Element>().ok()){
+            let _=el.set_pointer_capture(ev.pointer_id());
+            resize_origin.set_value(Some((editing,x)));
+        }
+    };
+    let adjust_width=move |ev:leptos::ev::PointerEvent| {
+        ev.stop_propagation();
+        if let Some((editing,x))=resize_origin.get_value()
+            && let Some(p)=get_norm_point(ev.client_x(),ev.client_y()) {
+            let width=(p.x-x).max(0.04).min(1.-x);
+            if editing {set_line_width.set(Some(width));}else{set_box_width.set(width);}
+        }
+    };
+    let stop_width=move |_:leptos::ev::PointerEvent|resize_origin.set_value(None);
+    let fitted_edit=move || {
+        let value=edit_block_value.get();
+        let Some(width)=line_width.get() else {return value};
+        let w=editable_content.with(|page|page.as_ref().map_or(595.,|p|p.page_width_pt));
+        fit_lines(&value,width*w,edit_block_font_size.get(),&format!("font:{}",edit_font.get()),edit_block_bold.get())
+    };
     let drag_text = StoredValue::new(None::<(NormPoint,NormPoint,bool,f32,f32)>);
     let start_text = move |ev: leptos::ev::PointerEvent| {
         ev.stop_propagation();
@@ -1748,6 +1817,7 @@ pub fn DocumentStudio(
     let handle_save_text_block = move |delete_block: bool| {
         let requested_font = edit_font.get_untracked();
         let moved = move_to.get_untracked();
+        let extra=joined.get_untracked();
         let Some(block) = selected_text_block.get_untracked() else {
             return;
         };
@@ -1756,7 +1826,7 @@ pub fn DocumentStudio(
         let new_text = if delete_block {
             String::new()
         } else {
-            edit_block_value.get_untracked()
+            untrack(fitted_edit)
         };
         let new_size = if delete_block {
             None
@@ -1789,6 +1859,7 @@ pub fn DocumentStudio(
                     bold,
                     &out,
                     &requested_font,
+                    &extra,
                 )
                 .await
                 {
@@ -1898,10 +1969,12 @@ pub fn DocumentStudio(
         let table = mode==QuickMode::Text && grid.get_untracked();
         let nc=cols.get_untracked();
         let data:Vec<String>=cells.with_untracked(|v|(0..rows.get_untracked()*nc).map(|i|v[i/nc*12+i%nc].clone()).collect());
-        let txt = text_draft.get_untracked();
+        let raw_text=text_draft.get_untracked();
         let tpos = text_pos.get_untracked();
         let tsize = text_size.get_untracked();
         let requested_font = new_font.get_untracked();
+        let width=stage_ref.get_untracked().map_or(595.,|el|el.client_width() as f32/zoom.get_untracked());
+        let txt=fit_lines(&raw_text,width*box_width.get_untracked().min(1.-tpos.x),tsize,&format!("font:{requested_font}"),false);
         let tcolor = edit_block_color.get_untracked().rgb;
         let comment = note_comment.get_untracked();
         let npos = note_pos.get_untracked();
@@ -3462,7 +3535,7 @@ pub fn DocumentStudio(
                                                                     tb_for_click.is_bold
                                                                         || tb_for_click.font_name.to_lowercase().contains("bold")
                                                                 );
-                                                                set_move_to.set(None);
+                                                                set_move_to.set(None); set_joined.set(Vec::new()); set_line_width.set(None);
                                                                 set_selected_text_block.set(Some(tb_for_click.clone()));
                                                             }
                                                         />
@@ -3488,9 +3561,9 @@ pub fn DocumentStudio(
                                                         style=move || {
                                                             let pos=move_to.get().unwrap_or(NormPoint{x:tb.x,y:tb.y});
                                                             let font=preview_font(&edit_font.get());
-                                                            format!("left:{}%;top:{}%;font-family:{font};font-size:{}px;font-weight:{};background:white;color:{}",pos.x*100.,pos.y*100.,edit_block_font_size.get()*zoom.get(),if edit_block_bold.get(){700}else{400},edit_block_color.get().css)
+                                                            format!("left:{}%;top:{}%;width:{}%;font-family:{font};font-size:{}px;font-weight:{};background:white;color:{}",pos.x*100.,pos.y*100.,line_width.get().unwrap_or(tb.width)*100.,edit_block_font_size.get()*zoom.get(),if edit_block_bold.get(){700}else{400},edit_block_color.get().css)
                                                         }
-                                                    >{move || edit_block_value.get()}</div>
+                                                    >{fitted_edit}<button type="button" class="width-grip" title="Drag to resize" on:pointerdown=start_width on:pointermove=adjust_width on:pointerup=stop_width on:lostpointercapture=stop_width /></div>
                                                     <div class="inline-edit-popover"
                                                         style=format!("left:{left_pct}%;top:{top_pct}%")
                                                         on:click=move |ev: leptos::ev::MouseEvent| ev.stop_propagation()
@@ -3511,6 +3584,7 @@ pub fn DocumentStudio(
                                                                 <label>"Original font" " · " {tb.font_name.clone()}</label>
                                                                 <FontPicker families=font_list choice=edit_font change=set_edit_font />
                                                             </div>
+                                                            <button type="button" class="btn" on:click=join_line>"Join next line"</button>
                                                             <textarea
                                                                 style:font-family=move || preview_font(&edit_font.get())
                                                                 class="inline-edit-textarea"
@@ -3623,13 +3697,14 @@ pub fn DocumentStudio(
                                         <Show when=move || quick_mode.get()==QuickMode::Text && !grid.get()>
                                             <div class="text-drag type-box" style=move || {
                                                 let p=text_pos.get();
-                                                format!("left:{}%;top:{}%;max-width:{}%;font-size:{}px;font-family:{};color:{}",
-                                                    p.x*100.,p.y*100.,(1.-p.x)*100.,text_size.get()*zoom.get(),preview_font(&new_font.get()),edit_block_color.get().css)
+                                                format!("left:{}%;top:{}%;width:{}%;max-width:{}%;font-size:{}px;font-family:{};color:{}",
+                                                    p.x*100.,p.y*100.,box_width.get()*100.,(1.-p.x)*100.,text_size.get()*zoom.get(),preview_font(&new_font.get()),edit_block_color.get().css)
                                             }>
                                                 <button class="move-grip" on:pointerdown=start_text on:pointermove=move_text on:pointerup=end_text on:pointercancel=end_text on:lostpointercapture=end_text>"✥ Move"</button>
-                                                <textarea id="rainy-type" rows="3" wrap="off" autofocus=true placeholder="Type here…"
+                                                <textarea id="rainy-type" rows="3" wrap="soft" autofocus=true placeholder="Type here…"
                                                     on:pointerdown=move |ev:leptos::ev::PointerEvent|ev.stop_propagation()
                                                     prop:value=move ||text_draft.get() on:input=move |ev|set_text_draft.set(event_target_value(&ev))/>
+                                                <button type="button" class="width-grip" title="Drag to resize" on:pointerdown=start_width on:pointermove=adjust_width on:pointerup=stop_width on:lostpointercapture=stop_width />
                                             </div>
                                         </Show>
                                         <Show when=move || quick_mode.get()==QuickMode::Text && grid.get()>

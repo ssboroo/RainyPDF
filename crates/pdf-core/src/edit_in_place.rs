@@ -1424,6 +1424,24 @@ pub fn edit_text_block_in_place_with_font(
     output: &Path,
     choice: &str,
 ) -> Result<()> {
+    edit_paragraph(input,page_1based,op_index,new_text,new_font_size,new_x_norm,new_y_norm,new_color,bold,output,choice,&[])
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn edit_paragraph(
+    input: &Path,
+    page_1based: u32,
+    op_index: usize,
+    new_text: &str,
+    new_font_size: Option<f32>,
+    new_x_norm: Option<f32>,
+    new_y_norm: Option<f32>,
+    new_color: Option<RgbColor>,
+    bold: bool,
+    output: &Path,
+    choice: &str,
+    additional: &[usize],
+) -> Result<()> {
     let mut doc = Document::load(input)?;
     let pages = doc.get_pages();
     let total = pages.len() as u32;
@@ -1440,7 +1458,7 @@ pub fn edit_text_block_in_place_with_font(
 
     let (_, merged_lines) = inspect_page_internal(&doc, page_id, page_1based)?;
     let target_block = merged_lines
-        .into_iter()
+        .iter()
         .find(|b| b.op_indices.contains(&op_index))
         .ok_or_else(|| {
             PdfError::InvalidInput(format!("Text block at operation {op_index} not found"))
@@ -1448,6 +1466,11 @@ pub fn edit_text_block_in_place_with_font(
 
     let mut content = doc.get_and_decode_page_content(page_id)?;
     blank_text_operations(&mut content.operations, &target_block.op_indices)?;
+    for idx in additional {
+        let line=merged_lines.iter().find(|b|b.op_indices.first()==Some(idx))
+            .ok_or_else(||PdfError::InvalidInput("Selected line no longer exists".into()))?;
+        blank_text_operations(&mut content.operations,&line.op_indices)?;
+    }
 
     if !new_text.trim().is_empty() {
         let font = if choice.is_empty() && bold == target_block.is_bold {

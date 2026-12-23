@@ -799,6 +799,7 @@ pub async fn edit_text_block(
     bold: bool,
     output: &str,
     font: &str,
+    additional: &[usize],
 ) -> Result<(), String> {
     tauri_invoke_unit(
         "cmd_edit_text_block",
@@ -806,6 +807,7 @@ pub async fn edit_text_block(
             "input": input,
             "page": page,
             "opIndex": op_index,
+            "additional":additional,
             "newText": new_text,
             "newFontSize": new_font_size,
             "newXNorm": new_x_norm,
