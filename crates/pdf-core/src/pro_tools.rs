@@ -189,7 +189,8 @@ pub fn add_sticky_note(
         });
     };
 
-    let mb = page_box(&doc, page_id);
+    let (vw,vh) = crate::placement::size(&doc, page_id);
+        let mb = [0.,0.,vw,vh];
     let page_w = (mb[2] - mb[0]).abs();
     let page_h = (mb[3] - mb[1]).abs();
     let x_pt = mb[0] + x_norm.clamp(0.02, 0.95) * page_w;
@@ -198,7 +199,7 @@ pub fn add_sticky_note(
     let annot_id = doc.add_object(dictionary! {
         "Type" => "Annot",
         "Subtype" => "Text",
-        "Rect" => vec![x_pt.into(), y_pt.into(), (x_pt + 18.0).into(), (y_pt + 18.0).into()],
+        "Rect" => crate::placement::rect(&doc,page_id,x_pt,y_pt,18.,18.),
         "Contents" => Object::string_literal(comment),
         "T" => Object::string_literal(if author.trim().is_empty() { "Paperbat" } else { author }),
         "Name" => "Comment",
@@ -227,7 +228,7 @@ pub fn add_sticky_note(
 
     // Also render a clean visible amber sticky-note icon badge so every viewer displays it
     let font = ensure_font(&mut doc, page_id, true)?;
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     content.operations.push(Operation::new(
         "rg",
@@ -269,7 +270,7 @@ pub fn add_sticky_note(
     content.operations.push(Operation::new("ET", vec![]));
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }
@@ -296,13 +297,14 @@ pub fn add_freehand_ink(
         });
     };
 
-    let mb = page_box(&doc, page_id);
+    let (vw,vh) = crate::placement::size(&doc, page_id);
+        let mb = [0.,0.,vw,vh];
     let page_w = (mb[2] - mb[0]).abs();
     let page_h = (mb[3] - mb[1]).abs();
     let c = color.clamp();
     let width = stroke_width.clamp(0.5, 16.0);
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     content.operations.push(Operation::new(
         "RG",
@@ -335,7 +337,7 @@ pub fn add_freehand_ink(
     }
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }
@@ -394,11 +396,12 @@ pub fn add_header_footer_bates(
 
     for (idx, (page_num, page_id)) in page_list.into_iter().enumerate() {
         let font = ensure_font(&mut doc, page_id, false)?;
-        let mb = page_box(&doc, page_id);
+        let (vw,vh) = crate::placement::size(&doc, page_id);
+        let mb = [0.,0.,vw,vh];
         let w = (mb[2] - mb[0]).abs();
         let h = (mb[3] - mb[1]).abs();
 
-        let mut content = doc.get_and_decode_page_content(page_id)?;
+        let mut content = crate::placement::new_layer();
         content.operations.push(Operation::new("q", vec![]));
 
         let mut draw_line = |text: String, x: f32, y: f32| {
@@ -447,7 +450,7 @@ pub fn add_header_footer_bates(
         }
 
         content.operations.push(Operation::new("Q", vec![]));
-        doc.change_page_content(page_id, content.encode()?)?;
+        crate::placement::append(&mut doc, page_id, content.encode()?)?;
     }
 
     crate::save_doc_atomic(&mut doc, output)?;

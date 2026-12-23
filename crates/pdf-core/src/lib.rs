@@ -14,6 +14,7 @@ pub mod pro_tools;
 pub mod protect;
 pub mod render;
 pub mod sign;
+mod placement;
 
 use thiserror::Error;
 

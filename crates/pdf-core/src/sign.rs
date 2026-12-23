@@ -1,6 +1,6 @@
 use crate::{PdfError, Result};
 use flate2::{Compression, write::ZlibEncoder};
-use lopdf::{Document, Object, ObjectId, Stream, content::Operation, dictionary};
+use lopdf::{Document, Object, Stream, content::Operation, dictionary};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::Path;
@@ -22,39 +22,6 @@ fn zlib_compress(data: &[u8]) -> Result<Vec<u8>> {
     let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
     enc.write_all(data)?;
     Ok(enc.finish()?)
-}
-
-fn page_dimensions_pt(doc: &Document, page_id: ObjectId) -> (f32, f32) {
-    let mut current = Some(page_id);
-    for _ in 0..16 {
-        let Some(id) = current else { break };
-        let Ok(Object::Dictionary(dict)) = doc.get_object(id) else {
-            break;
-        };
-        if let Ok(mb) = dict.get(b"MediaBox") {
-            let resolved = match mb {
-                Object::Reference(r) => doc.get_object(*r).ok(),
-                other => Some(other),
-            };
-            if let Some(Object::Array(arr)) = resolved
-                && arr.len() == 4
-            {
-                let nums: Vec<f32> = arr
-                    .iter()
-                    .filter_map(|o| match o {
-                        Object::Real(f) => Some(*f as f32),
-                        Object::Integer(i) => Some(*i as f32),
-                        _ => None,
-                    })
-                    .collect();
-                if nums.len() == 4 {
-                    return ((nums[2] - nums[0]).abs(), (nums[3] - nums[1]).abs());
-                }
-            }
-        }
-        current = dict.get(b"Parent").ok().and_then(|p| p.as_reference().ok());
-    }
-    (595.0, 842.0)
 }
 
 /// Stamp a transparent RGBA PNG (such as a hand-drawn signature or stamp) onto a PDF page
@@ -119,16 +86,18 @@ pub fn stamp_signature_png(
     let img_id = doc.add_object(Stream::new(img_dict, rgb_compressed));
     let img_name = format!("Sig{}", img_id.0);
 
-    doc.add_xobject(page_id, img_name.as_bytes(), img_id)?;
+    crate::annotate::ensure_resource_entry(&mut doc,page_id,b"XObject",img_name.as_bytes(),img_id)?;
 
-    let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
-    let w_pt = (rect.width.clamp(0.02, 1.0)) * page_w;
-    let h_pt = (rect.height.clamp(0.02, 1.0)) * page_h;
-    let x_pt = (rect.x.clamp(0.0, 1.0)) * page_w;
-    // PDF coordinate origin is bottom-left; convert from normalized top-left UI coordinates
-    let y_pt = (page_h - (rect.y.clamp(0.0, 1.0) * page_h) - h_pt).max(0.0);
+    let (page_w, page_h) = crate::placement::size(&doc, page_id);
+    let box_w = rect.width.clamp(0.0, 1.0) * page_w;
+    let box_h = rect.height.clamp(0.0, 1.0) * page_h;
+    // Match the preview's object-fit: contain, centered in the selected box.
+    let scale = (box_w / img_w as f32).min(box_h / img_h as f32);
+    let (w_pt,h_pt) = (scale * img_w as f32, scale * img_h as f32);
+    let x_pt = rect.x * page_w + (box_w - w_pt) * 0.5;
+    let y_pt = (1.0 - rect.y) * page_h - (box_h + h_pt) * 0.5;
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     content.operations.push(Operation::new(
         "cm",
@@ -147,7 +116,7 @@ pub fn stamp_signature_png(
     ));
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
 
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())

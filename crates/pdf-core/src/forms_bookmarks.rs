@@ -1074,36 +1074,9 @@ pub fn insert_image_on_page(
     };
 
     let img_name = format!("PBImg{}", img_id.0);
-    let existing_res = {
-        let pd = doc.get_object(page_id)?.as_dict()?;
-        match pd.get(b"Resources").ok() {
-            Some(Object::Reference(r)) => doc
-                .get_object(*r)
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned(),
-            Some(Object::Dictionary(d)) => Some(d.clone()),
-            _ => None,
-        }
-    };
-    let mut resources = existing_res.unwrap_or_default();
-    let mut xobjects = match resources.get(b"XObject").ok() {
-        Some(Object::Reference(r)) => doc
-            .get_object(*r)
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .cloned()
-            .unwrap_or_default(),
-        Some(Object::Dictionary(d)) => d.clone(),
-        _ => Dictionary::new(),
-    };
-    xobjects.set(img_name.as_bytes(), Object::Reference(img_id));
-    resources.set("XObject", Object::Dictionary(xobjects));
-    if let Ok(pd) = doc.get_object_mut(page_id).and_then(Object::as_dict_mut) {
-        pd.set("Resources", Object::Dictionary(resources));
-    }
-
-    let mb = page_box(&doc, page_id);
+    crate::annotate::ensure_resource_entry(&mut doc,page_id,b"XObject",img_name.as_bytes(),img_id)?;
+    let (vw,vh) = crate::placement::size(&doc, page_id);
+        let mb = [0.,0.,vw,vh];
     let page_w = (mb[2] - mb[0]).abs().max(1.0);
     let page_h = (mb[3] - mb[1]).abs().max(1.0);
 
@@ -1112,7 +1085,7 @@ pub fn insert_image_on_page(
     let x_pt = mb[0] + rect.x.clamp(0.0, 1.0) * page_w;
     let y_pt = mb[1] + (page_h - rect.y.clamp(0.0, 1.0) * page_h - h_pt).max(0.0);
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     content.operations.push(Operation::new(
         "cm",
@@ -1131,7 +1104,7 @@ pub fn insert_image_on_page(
     ));
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }

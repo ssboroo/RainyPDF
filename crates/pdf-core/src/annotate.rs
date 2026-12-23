@@ -190,13 +190,13 @@ pub fn add_text_annotation_with_font(
 
     let font = crate::fonts::prepare(&mut doc, page_id, text, choice, "", "sans", false, false)?;
     let font_name = font.key;
-    let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
+    let (page_w, page_h) = crate::placement::size(&doc, page_id);
     let size = font_size.clamp(6.0, 96.0);
     let x_pt = x_norm.clamp(0.0, 0.98) * page_w;
     let mut y_pt = (page_h - (y_norm.clamp(0.0, 0.98) * page_h) - size).max(8.0);
     let c = color.clamp();
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     for line in font.lines {
         content.operations.push(Operation::new("BT", vec![]));
@@ -219,7 +219,7 @@ pub fn add_text_annotation_with_font(
     }
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }
@@ -243,14 +243,14 @@ pub fn add_highlight_rect(
     };
 
     let gs_name = ensure_alpha_extgstate(&mut doc, page_id, 0.35)?;
-    let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
+    let (page_w, page_h) = crate::placement::size(&doc, page_id);
     let w_pt = rect.width.clamp(0.01, 1.0) * page_w;
     let h_pt = rect.height.clamp(0.01, 1.0) * page_h;
     let x_pt = rect.x.clamp(0.0, 1.0) * page_w;
     let y_pt = (page_h - (rect.y.clamp(0.0, 1.0) * page_h) - h_pt).max(0.0);
     let c = color.clamp();
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     content.operations.push(Operation::new("q", vec![]));
     content.operations.push(Operation::new(
         "gs",
@@ -267,7 +267,7 @@ pub fn add_highlight_rect(
     content.operations.push(Operation::new("f", vec![]));
     content.operations.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }
@@ -535,53 +535,53 @@ pub fn add_stamp(
     let gs_wash = ensure_alpha_extgstate(&mut doc, page_id, 0.08)?;
     let gs_grain = ensure_alpha_extgstate(&mut doc, page_id, 0.42)?;
 
-    let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
-    let w_pt = (rect.width.clamp(0.14, 0.8) * page_w).max(118.0);
-    let h_pt = (rect.height.clamp(0.055, 0.3) * page_h).max(46.0);
-    let x_pt = rect.x.clamp(0.0, 1.0) * page_w;
-    let y_pt = (page_h - (rect.y.clamp(0.0, 1.0) * page_h) - h_pt).max(0.0);
-    let cx = x_pt + w_pt * 0.5;
-    let cy = y_pt + h_pt * 0.5;
+    let (page_w, page_h) = crate::placement::size(&doc, page_id);
+    let bw = rect.width * page_w;
+    let bh = rect.height * page_h;
+    let cx = rect.x * page_w + bw * 0.5;
+    let cy = (1.0 - rect.y) * page_h - bh * 0.5;
+    let w_pt = bw.max(118.);
+    let h_pt = bh.max(46.);
     let hw = w_pt * 0.5;
     let hh = h_pt * 0.5;
     let c = color.clamp();
-
-    // Realistic hand-stamped slight counter-clockwise tilt (-6.5 degrees)
-    let angle = (-6.5_f32).to_radians();
-    let cos_a = angle.cos();
-    let sin_a = angle.sin();
+    // Keep borders inside the selected box, even for small stamps.
+    let cos_a = bw / (w_pt + 3.);
+    let sin_a = 0.0_f32;
+    let scale_y = bh / (h_pt + 3.);
 
     // Auto-fit main label inside the inner frame with generous horizontal breathing room
     let inner_hw = (hw - 5.0).max(20.0);
     let inner_hh = (hh - 5.0).max(14.0);
     let max_text_w = inner_hw * 1.56;
     let char_count = clean.chars().count().max(1) as f32;
-    let max_font_by_w = max_text_w / (char_count * 0.68);
-    let font_size = (h_pt * 0.42).min(max_font_by_w).clamp(11.0, 26.0);
-    let est_text_w = char_count * font_size * 0.64;
+    let advance = if unicode.is_some() { crate::mn_font::advance(&clean) } else { char_count * 0.70 };
+    let max_font_by_w = (max_text_w - char_count * 0.8).max(1.) / advance.max(0.1);
+    let font_size = (h_pt * 0.42).min(max_font_by_w).min(26.0);
+    let est_text_w = advance * font_size + (char_count-1.) * 0.8;
     let text_x = -est_text_w * 0.5;
     let text_y = -font_size * 0.14;
 
     let sub_text = "RAINY PDF";
     let sub_size = (h_pt * 0.145).clamp(6.0, 8.5);
-    let est_sub_w = sub_text.len() as f32 * sub_size * 0.56;
+    let est_sub_w = sub_text.len() as f32 * (sub_size * 0.56 + 0.6);
     let sub_x = -est_sub_w * 0.5;
     let sub_y = -inner_hh + sub_size * 0.72;
     let rule_y = sub_y + sub_size * 1.15;
     let top_rule_y = inner_hh - sub_size * 0.95;
 
-    let mut content = doc.get_and_decode_page_content(page_id)?;
+    let mut content = crate::placement::new_layer();
     let ops = &mut content.operations;
 
     ops.push(Operation::new("q", vec![]));
-    // Transform into stamp local coordinates (origin at center, rotated -6.5 deg)
+    // Transform into stamp local coordinates (origin at center, scaled to fit)
     ops.push(Operation::new(
         "cm",
         vec![
             cos_a.into(),
             sin_a.into(),
             (-sin_a).into(),
-            cos_a.into(),
+            scale_y.into(),
             cx.into(),
             cy.into(),
         ],
@@ -700,7 +700,7 @@ pub fn add_stamp(
 
     ops.push(Operation::new("Q", vec![]));
 
-    doc.change_page_content(page_id, content.encode()?)?;
+    crate::placement::append(&mut doc, page_id, content.encode()?)?;
     crate::save_doc_atomic(&mut doc, output)?;
     Ok(())
 }
@@ -733,13 +733,15 @@ pub fn add_watermark(
     for page_id in page_ids {
         let font_name = annotation_font(&mut doc, page_id, unicode, true)?;
         let gs_name = ensure_alpha_extgstate(&mut doc, page_id, alpha)?;
-        let (page_w, page_h) = page_dimensions_pt(&doc, page_id);
+        let (page_w, page_h) = crate::placement::size(&doc, page_id);
 
-        let approx_w = clean.chars().count() as f32 * size * 0.55;
-        let cx = page_w * 0.5 - (approx_w * cos45) * 0.5;
-        let cy = page_h * 0.5 - (approx_w * sin45) * 0.5;
+        let advance = if unicode.is_some() { crate::mn_font::advance(clean) } else { clean.chars().count() as f32 * 0.66 };
+        let size = size.min(1.25 * page_w.min(page_h) / (advance + 0.8));
+        let approx_w = advance * size;
+        let cx = page_w * 0.5 - ((approx_w - size * 0.73) * cos45) * 0.5;
+        let cy = page_h * 0.5 - ((approx_w + size * 0.73) * sin45) * 0.5;
 
-        let mut content = doc.get_and_decode_page_content(page_id)?;
+        let mut content = crate::placement::new_layer();
         content.operations.push(Operation::new("q", vec![]));
         content.operations.push(Operation::new(
             "gs",
@@ -771,7 +773,7 @@ pub fn add_watermark(
         content.operations.push(Operation::new("ET", vec![]));
         content.operations.push(Operation::new("Q", vec![]));
 
-        doc.change_page_content(page_id, content.encode()?)?;
+        crate::placement::append(&mut doc, page_id, content.encode()?)?;
     }
 
     crate::save_doc_atomic(&mut doc, output)?;

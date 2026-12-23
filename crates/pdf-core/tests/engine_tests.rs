@@ -1103,3 +1103,45 @@ fn rainy_mongolian_roundtrip() {
     assert!(extract_text(&d,Some(&[1])).unwrap().contains("Зүүн Өө Үү Ёё"));
     assert!(render_page_png(&d,1,1.).unwrap().width > 400);
 }
+
+#[test]
+fn overlay_pixels_match_visible_page_after_flips_crops_and_rotation() {
+    let dir = temp_dir("overlay");
+    let input = dir.join("in.pdf");
+    let signed = dir.join("signed.pdf");
+    let stamp = dir.join("stamp.pdf");
+    let out = dir.join("out.pdf");
+    let mut png = Cursor::new(Vec::new());
+    RgbaImage::from_fn(60,30,|_,y| if y<15 {Rgba([255,0,0,255])} else {Rgba([0,0,255,255])})
+        .write_to(&mut png,ImageFormat::Png).unwrap();
+    for rotation in [0,90,180,270] {
+        create_sample_pdf(&input,1).unwrap();
+        let mut doc = lopdf::Document::load(&input).unwrap();
+        let page = doc.get_pages()[&1];
+        let dict = doc.get_object_mut(page).unwrap().as_dict_mut().unwrap();
+        dict.set("CropBox",vec![30.into(),55.into(),430.into(),655.into()]);
+        dict.set("Rotate", rotation);
+        doc.change_page_content(page,b"1 0 0 -1 0 842 cm\n".to_vec()).unwrap();
+        doc.save(&input).unwrap();
+        stamp_signature_png(&input,1,png.get_ref(),NormalizedRect{x:0.1,y:0.1,width:0.3,height:0.2},&signed).unwrap();
+        add_stamp(&signed,1,"БАТЛАВ",NormalizedRect{x:0.5,y:0.75,width:0.4,height:0.15},
+            RgbColor{r:0.,g:0.8,b:0.},&stamp).unwrap();
+        add_watermark(&stamp,"НУУЦ",0.5,50.,&out).unwrap();
+        let rendered = render_page_png(&out,1,1.).unwrap();
+        let img = image::load_from_memory(&rendered.png_bytes).unwrap().to_rgb8();
+        let (w,h) = img.dimensions();
+        let pixel = |y:f32| img.get_pixel(w/4,(h as f32*y) as u32).0;
+        assert!(pixel(0.18)[0]>220 && pixel(0.18)[2]<50,"{rotation}: {w}x{h} {:?}",pixel(0.18));
+        assert!(pixel(0.22)[2]>220 && pixel(0.22)[0]<50,"{rotation}: {:?}",pixel(0.22));
+        let mut green = 0;
+        let mut gray = 0;
+        for (x,y,p) in img.enumerate_pixels() {
+            if p[1].saturating_sub(p[0])>60 {
+                assert!(y>h*7/10 && x>w*45/100,"stamp at {x},{y}");
+                green+=1;
+            }
+            if y>h/3 && y<h*2/3 && p[0]<220 && p[0]==p[1] { gray+=1; }
+        }
+        assert!(green>100 && gray>100,"{rotation}: {green} {gray}");
+    }
+}

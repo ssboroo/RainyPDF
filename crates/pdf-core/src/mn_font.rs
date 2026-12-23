@@ -68,3 +68,7 @@ pub fn embed(doc: &mut Document) -> ObjectId {
         "ToUnicode" => unicode,
     })
 }
+
+pub fn advance(text: &str) -> f32 {
+    text.chars().map(|c| GLYPHS.get(&(c as u32)).unwrap_or(&GLYPHS[&63]).1 as f32 / 1000.).sum()
+}
