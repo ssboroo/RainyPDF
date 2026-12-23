@@ -20,7 +20,7 @@ MiscButtonText "Буцах" "Үргэлжлүүлэх" "Цуцлах" "Хаах"
 InstallButtonText "Суулгах"
 UninstallButtonText "Устгах"
 CompletedText "Амжилттай дууслаа"
-Font "Segoe UI" 10
+SetFont "Segoe UI" 9
 Page custom Welcome WelcomeLeave
 Page instfiles
 Page custom Finish FinishLeave

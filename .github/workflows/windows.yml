@@ -21,6 +21,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           workspaces: |
             .
             apps/desktop/src-ui
@@ -31,9 +32,25 @@ jobs:
           npm install --global @tauri-apps/cli@2
           if ($LASTEXITCODE) { exit 1 }
           if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path 'C:/Program Files (x86)/NSIS/makensis.exe')) { choco install nsis -y --no-progress }
+      - name: Check NSIS syntax before compiling Rust
+        run: |
+          New-Item -ItemType Directory -Force target/release, dist-windows | Out-Null
+          $nsis = 'C:/Program Files (x86)/NSIS/makensis.exe'
+          if (!(Test-Path $nsis)) { $nsis = (Get-Command makensis.exe).Source }
+          $script = Get-Content packaging/windows/setup.nsi -Raw
+          $script = $script.Replace('target\release\rainypdf.exe','LICENSE').Replace('target\WebView2.exe','LICENSE')
+          $script | Set-Content packaging/windows/check.nsi -Encoding utf8
+          & $nsis /INPUTCHARSET UTF8 packaging/windows/check.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item dist-windows/RAINY-PDF-Setup-x64.exe
       - name: Build desktop
         working-directory: apps/desktop
         run: tauri build --no-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-PDF-compiled-x64
+          path: target/release/rainypdf.exe
+          if-no-files-found: error
       - name: Package and test
         run: ./packaging/windows/build.ps1
       - uses: actions/upload-artifact@v4
