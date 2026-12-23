@@ -7,7 +7,13 @@ Unicode true
 Name "RAINY PDF"
 Caption "RAINY PDF суулгах"
 UninstallCaption "RAINY PDF устгах"
+!ifdef OFFLINE
+OutFile "..\..\dist-windows\RAINY-PDF-1.2.2-Offline-Setup-x64.exe"
+!define RUNTIME_INFO "Microsoft WebView2 багтсан тул интернэт шаардлагагүй."
+!else
+!define RUNTIME_INFO "Шаардлагатай бол Microsoft WebView2-г интернэтээр татаж суулгана."
 OutFile "..\..\dist-windows\RAINY-PDF-Setup-x64.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\RainyPDF"
 RequestExecutionLevel user
 SetCompressor zlib
@@ -29,7 +35,7 @@ ShowUninstDetails nevershow
 !define MUI_TEXTCOLOR "132949"
 !define MUI_BGCOLOR "FFFFFF"
 !define MUI_WELCOMEPAGE_TITLE "RAINY PDF"
-!define MUI_WELCOMEPAGE_TEXT "PDF унших, засах, нэгтгэх хэрэгслүүд.$\r$\nМонгол болон англи хэлээр ажиллана.$\r$\n$\r$\nӨмнөх хувилбарыг хаагаад үргэлжлүүлнэ үү. Шаардлагатай бол Microsoft WebView2-г интернэтээр татаж суулгана.$\r$\n$\r$\nСуулгах хавтас$\r$\n$INSTDIR"
+!define MUI_WELCOMEPAGE_TEXT "PDF унших, засах, нэгтгэх хэрэгслүүд.$\r$\nМонгол болон англи хэлээр ажиллана.$\r$\n$\r$\nӨмнөх хувилбарыг хаагаад үргэлжлүүлнэ үү. ${RUNTIME_INFO}$\r$\n$\r$\nСуулгах хавтас$\r$\n$INSTDIR"
 !define MUI_WELCOMEPAGE_BUTTON "Суулгах"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW Localize
 !insertmacro MUI_PAGE_WELCOME
