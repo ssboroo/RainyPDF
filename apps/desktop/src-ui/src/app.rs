@@ -1168,7 +1168,7 @@ pub fn App() -> impl IntoView {
                     {move || status.get().text}
                 </span>
                 <span>
-                    "RAINY PDF 1.2.1 · "
+                    "RAINY PDF 1.2.2 · "
                     <kbd>"Ctrl+K"</kbd>" Command Palette · "
                     <kbd>"?"</kbd>" Shortcuts"
                 </span>

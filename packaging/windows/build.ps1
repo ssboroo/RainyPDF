@@ -7,10 +7,10 @@ $exe = 'target/release/rainypdf.exe'
 if (!(Test-Path $exe)) { throw "Missing desktop binary $exe" }
 New-Item -ItemType Directory -Force dist-windows | Out-Null
 $runtime = 'target/WebView2.exe'
-Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2124701' -OutFile $runtime
+Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2124703' -OutFile $runtime
 $signature = Get-AuthenticodeSignature $runtime
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,' -or (Get-Item $runtime).Length -lt 40MB) {
-    throw 'Expected the signed Microsoft WebView2 standalone installer'
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,' -or (Get-Item $runtime).Length -lt 100KB) {
+    throw 'Expected the signed Microsoft WebView2 bootstrapper'
 }
 & $nsis /INPUTCHARSET UTF8 packaging/windows/setup.nsi
 if ($LASTEXITCODE) { throw "NSIS failed" }

@@ -21,6 +21,7 @@ cd "$root"
 app="target/universal-apple-darwin/release/bundle/macos/RAINY PDF.app"
 name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
 bin="$app/Contents/MacOS/$name"
+test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")" = "1.2.2"
 lipo "$bin" -verify_arch arm64 x86_64
 mkdir -p "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"

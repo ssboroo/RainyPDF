@@ -791,6 +791,7 @@ impl Default for GraphicsState {
 
 #[derive(Debug, Clone)]
 struct RawTextRun {
+    origin_x: f32,
     op_index: usize,
     text: String,
     has_leading_space: bool,
@@ -811,6 +812,8 @@ struct RawTextRun {
 
 #[derive(Debug, Clone)]
 struct MergedLineBlock {
+    origin_x: f32,
+    angle_deg: f32,
     op_indices: Vec<usize>,
     text: String,
     has_trailing_space: bool,
@@ -1074,6 +1077,7 @@ fn inspect_page_internal(
                     let x1 = (px0.max(px1)).max(x0 + run_w.max(min_w));
 
                     raw_runs.push(RawTextRun {
+                        origin_x: px0,
                         op_index: idx,
                         text: measured.text,
                         has_leading_space: measured.has_leading_space,
@@ -1228,6 +1232,8 @@ fn inspect_page_internal(
             }
 
             line_blocks_in_row.push(MergedLineBlock {
+                origin_x: run.origin_x,
+                angle_deg: run.angle_deg,
                 op_indices: run_ops,
                 text: run.text,
                 has_trailing_space: run.has_trailing_space,
@@ -1338,7 +1344,16 @@ fn blank_text_operations(ops: &mut [Operation], op_indices: &[usize]) -> Result<
     Ok(())
 }
 
+// Text baselines returned by the inspector are already in PDF user space.
+// Restore the original page state before painting, including clipping and CTM.
+fn isolate_original(ops: &mut Vec<Operation>) {
+    ops.insert(0, Operation::new("q", vec![]));
+    ops.push(Operation::new("n", vec![]));
+    ops.push(Operation::new("Q", vec![]));
+}
+
 fn append_replacement_text_ops(
+    angle: f32,
     ops: &mut Vec<Operation>,
     font_key: &str,
     size: f32,
@@ -1360,7 +1375,8 @@ fn append_replacement_text_ops(
         vec![Object::Name(font_key.as_bytes().to_vec()), size.into()],
     ));
     ops.push(Operation::new("TL", vec![line_leading.into()]));
-    ops.push(Operation::new("Td", vec![px.into(), py.into()]));
+    let (sin, cos) = angle.to_radians().sin_cos();
+    ops.push(Operation::new("Tm", vec![cos.into(),sin.into(),(-sin).into(),cos.into(),px.into(),py.into()]));
 
     for (line_idx, line) in lines.into_iter().enumerate() {
         if line_idx > 0 {
@@ -1447,7 +1463,7 @@ pub fn edit_text_block_in_place_with_font(
             .clamp(4.0, 144.0);
         let px = match new_x_norm {
             Some(nx) => vb[0] + nx.clamp(0.0, 0.98) * page_w,
-            None => target_block.x0,
+            None => target_block.origin_x,
         };
         let py = match new_y_norm {
             Some(ny) => vb[1] + (page_h - ny.clamp(0.0, 0.98) * page_h - size * 0.88).max(4.0),
@@ -1455,7 +1471,9 @@ pub fn edit_text_block_in_place_with_font(
         };
         let color = new_color.map(RgbColor::clamp).unwrap_or(target_block.color);
 
+        isolate_original(&mut content.operations);
         append_replacement_text_ops(
+            target_block.angle_deg,
             &mut content.operations,
             &font.key,
             size,
@@ -1533,6 +1551,7 @@ pub fn find_and_replace_text(
         }
 
         let mut content = doc.get_and_decode_page_content(page_id)?;
+        let mut replacements = Vec::new();
         let mut page_hits = 0usize;
         for lb in matching {
             let occ = lb.text.matches(find).count();
@@ -1547,10 +1566,11 @@ pub fn find_and_replace_text(
                 let font = crate::fonts::prepare(&mut doc, page_id, &updated, "", &lb.font_name,
                     &lb.font_family, lb.is_bold, lb.is_italic)?;
                 append_replacement_text_ops(
-                    &mut content.operations,
+                    lb.angle_deg,
+                    &mut replacements,
                     &font.key,
                     lb.eff_size.clamp(4.0, 144.0),
-                    lb.x0,
+                    lb.origin_x,
                     lb.y_baseline,
                     lb.color,
                     font.lines,
@@ -1560,6 +1580,8 @@ pub fn find_and_replace_text(
         }
 
         if page_hits > 0 {
+            isolate_original(&mut content.operations);
+            content.operations.extend(replacements);
             doc.change_page_content(page_id, content.encode()?)?;
             replaced += page_hits;
         }

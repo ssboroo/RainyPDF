@@ -1145,3 +1145,29 @@ fn overlay_pixels_match_visible_page_after_flips_crops_and_rotation() {
         assert!(green>100 && gray>100,"{rotation}: {green} {gray}");
     }
 }
+
+#[test]
+fn edited_lines_stay_on_their_baseline_with_an_inverted_canvas() {
+    let dir = temp_dir("edit_placement");
+    let a = dir.join("flip.pdf");
+    let b = dir.join("edited.pdf");
+    let c = dir.join("replaced.pdf");
+    create_sample_pdf(&a,1).unwrap();
+    let mut doc = lopdf::Document::load(&a).unwrap();
+    let page = doc.get_pages()[&1];
+    let font = doc.add_object(dictionary!{"Type"=>"Font","Subtype"=>"Type1","BaseFont"=>"Helvetica"});
+    doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Resources",dictionary!{"Font"=>dictionary!{"F1"=>font}});
+    doc.change_page_content(page,b"1 0 0 -1 0 842 cm BT /F1 18 Tf 1 0 0 -1 85 144 Tm (Original) Tj ET".to_vec()).unwrap();
+    doc.save(&a).unwrap();
+    let block = inspect_page_elements(&a,1).unwrap().text_blocks.remove(0);
+    edit_text_block_in_place(&a,1,block.op_index,"Edited",None,None,None,None,false,&b).unwrap();
+    assert_eq!(find_and_replace_text(&b,"Edited","Монгол",None,&c).unwrap(),1);
+    for f in [&b,&c] {
+        let line = inspect_page_elements(f,1).unwrap().text_blocks.remove(0);
+        assert!((line.pdf_x-block.pdf_x).abs()<0.1 && (line.pdf_y-block.pdf_y).abs()<0.1);
+        let rendered = render_page_png(f,1,1.).unwrap();
+        let img=image::load_from_memory(&rendered.png_bytes).unwrap().to_rgb8();
+        let ink:Vec<_>=img.enumerate_pixels().filter(|(_,_,p)| p[0]<160).collect();
+        assert!(ink.len()>40 && ink.iter().all(|(x,y,_)| *x>=80 && *y>110 && *y<155));
+    }
+}
