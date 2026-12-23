@@ -3133,8 +3133,8 @@ html[lang="en"] .rainy-identity [lang="mn"] { display: none; }
   background: linear-gradient(90deg,#0340ef,#009aff);
   width: 68%; animation: fill-start .85s ease-out both;
 }
-html[data-ready] .rainy-progress::after { animation: fill-ready 2s ease-in-out forwards; }
-html[data-ready] #rainy-splash { animation: rainy-exit .32s ease 2.2s forwards; }
+html[data-ready] .rainy-progress::after { animation: fill-ready .92s ease-in-out forwards; }
+html[data-ready] #rainy-splash { animation: rainy-exit .14s ease .96s forwards; }
 .rainy-contacts { display: flex; align-items: center; justify-content: center; background: #fff; font-size: clamp(15px,1.65vw,28px); font-weight: 550; letter-spacing: -.015em; }
 .rainy-contacts span { display: flex; align-items: center; gap: .62em; padding-inline: 3.4vw; }
 .rainy-contacts span + span { border-left: 1px solid #9caec9; }
@@ -3150,3 +3150,29 @@ html[data-ready] #rainy-splash { animation: rainy-exit .32s ease 2.2s forwards; 
   #rainy-splash *, #rainy-splash *::after, #rainy-splash *::before { animation: none !important; }
   html[data-ready] #rainy-splash { animation-duration: .01s; }
 }
+
+#rainy-splash {
+  --bar-height: 46px;
+  --mark: 82px;
+  width: min(500px,100vw);
+  height: min(324px,100vh);
+  margin: auto;
+  border: 1px solid #d8e8ff;
+  border-radius: 12px;
+  box-shadow: 0 16px 50px #11367025;
+  container-type: size;
+}
+.launch-center { padding-bottom: 4px; }
+.glass-logo { margin-bottom: 20px; }
+#rainy-splash h1 { font-size: 32px; }
+#rainy-splash p { font-size: 13px; margin-top: 5px; }
+#rainy-splash small { font-size: 12px; }
+.rainy-progress { width: 176px; height: 5px; margin: 15px auto 7px; }
+.rainy-contacts { font-size: 11px; }
+.rainy-contacts span { padding-inline: 12px; gap: 6px; }
+.water-field i { max-width: 16px; }
+.font-picker { min-width: 125px; max-width: 180px; }
+.font-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.font-tools label { overflow-wrap: anywhere; font-size: 12px; color: var(--text-secondary); }
+.inline-edit-popover { max-height: min(72vh,460px); overflow-y: auto; }
+.tool-config-box { max-height: 55vh; overflow: auto; }

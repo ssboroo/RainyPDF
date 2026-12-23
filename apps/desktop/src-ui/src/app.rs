@@ -455,8 +455,7 @@ pub fn App() -> impl IntoView {
     });
 
     // Apply live edit -> push current file onto undo stack
-    let apply_edit_cb = Callback::new(move |(new_path, label): (String, String)| {
-        let cur_id = active_tab_id.get_untracked();
+    let apply_edit_cb = Callback::new(move |(cur_id, new_path, label): (String, String, String)| {
         wasm_bindgen_futures::spawn_local(async move {
             match tauri_api::inspect_pdf(&new_path).await {
                 Ok(new_meta) => {
@@ -796,6 +795,13 @@ pub fn App() -> impl IntoView {
             .map(|t| t.meta.file_name)
     });
 
+    let last_document = StoredValue::new(String::new());
+    Effect::new(move |_| {
+        let id = active_tab_id.get();
+        if tabs.with(|ts| ts.iter().any(|t| t.id == id)) {
+            last_document.set_value(id);
+        }
+    });
     let run_command = move |cmd: &str| {
         set_palette_open.set(false);
         match cmd {
@@ -803,7 +809,7 @@ pub fn App() -> impl IntoView {
             "sample" => create_sample_cb.run(()),
             "all_tools" => set_active_tab_id.set("all_tools".to_string()),
             "spaces" => set_active_tab_id.set("spaces".to_string()),
-            "home" => set_active_tab_id.set("home".to_string()),
+            "home" | "create_template" => set_active_tab_id.set("home".to_string()),
             "combine" => combine_files_cb.run(()),
             "images_to_pdf" => images_to_pdf_cb.run(()),
             "theme" => set_theme.update(|t| {
@@ -815,7 +821,7 @@ pub fn App() -> impl IntoView {
             }),
             "shortcuts" => set_shortcuts_open.set(true),
             tool => {
-                if let Some(tab) = tabs.with_untracked(|l| l.last().cloned()) {
+                if let Some(tab) = tabs.with_untracked(|l| l.iter().find(|t| t.id == last_document.get_value()).or_else(|| l.last()).cloned()) {
                     let id = tab.id.clone();
                     let tool_s = tool.to_string();
                     set_tabs.update(|list| {
@@ -1097,14 +1103,26 @@ pub fn App() -> impl IntoView {
                                 on_status=set_status_msg
                             />
                         }.into_any()
-                    } else if let Some(current_tab) = active_tab_signal.get() {
+                    } else if let Some(current_tab) = active_tab_signal.get_untracked() {
+                        let editing_id = StoredValue::new(current_tab.id.clone());
                         let tab_sig = Signal::derive(move || {
                             active_tab_signal.get().unwrap_or_else(|| current_tab.clone())
                         });
                         view! {
                             <DocumentStudio
                                 tab=tab_sig
-                                on_apply_edit=apply_edit_cb
+                                on_apply_edit=Callback::new(move |(path,label): (String,String)| {
+                                    if let Some(id) = editing_id.try_get_value() {
+                                        apply_edit_cb.run((id,path,label));
+                                    }
+                                })
+                                on_consume_tool=Callback::new(move |id: String| {
+                                    set_tabs.update(|list| {
+                                        if let Some(tab) = list.iter_mut().find(|t| t.id == id) {
+                                            tab.initial_tool = None;
+                                        }
+                                    });
+                                })
                                 on_undo=undo_cb
                                 on_redo=redo_cb
                                 on_save=save_cb
@@ -1144,7 +1162,7 @@ pub fn App() -> impl IntoView {
                     {move || status.get().text}
                 </span>
                 <span>
-                    "RAINY PDF 1.1.3 · "
+                    "RAINY PDF 1.2.0 · "
                     <kbd>"Ctrl+K"</kbd>" Command Palette · "
                     <kbd>"?"</kbd>" Shortcuts"
                 </span>

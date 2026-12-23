@@ -529,6 +529,7 @@ pub async fn add_text(
     font_size: f32,
     color: RgbColor,
     output: &str,
+    font: &str,
 ) -> Result<(), String> {
     tauri_invoke_unit(
         "cmd_add_text",
@@ -540,7 +541,8 @@ pub async fn add_text(
             "y": y,
             "fontSize": font_size,
             "color": color,
-            "output": output
+            "output": output,
+            "font": font
         }),
     )
     .await
@@ -796,6 +798,7 @@ pub async fn edit_text_block(
     new_color: Option<RgbColor>,
     bold: bool,
     output: &str,
+    font: &str,
 ) -> Result<(), String> {
     tauri_invoke_unit(
         "cmd_edit_text_block",
@@ -809,7 +812,8 @@ pub async fn edit_text_block(
             "newYNorm": new_y_norm,
             "newColor": new_color,
             "bold": bold,
-            "output": output
+            "output": output,
+            "font": font
         }),
     )
     .await

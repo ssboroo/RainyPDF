@@ -6,9 +6,9 @@ use pdf_core::{
     HeaderFooterConfig, ImageExportFormat, NormPoint, NormalizedRect, PageEditableContent,
     PageTransform, PdfMetadata, PdfSummary, PreflightReport, RgbColor, SearchHit, TemplateKind,
     add_freehand_ink, add_header_footer_bates, add_highlight_rect, add_redact_rect, add_stamp,
-    add_sticky_note, add_text_annotation, add_watermark, burst_pdf, compare_pdfs, compress_pdf,
+    add_sticky_note, add_watermark, burst_pdf, compare_pdfs, compress_pdf,
     create_sample_pdf, create_template_pdf, crop_pages, delete_pdf_image, docx_to_pdf,
-    edit_text_block_in_place, export_pages_to_images, export_to_docx, export_to_html,
+    export_pages_to_images, export_to_docx, export_to_html,
     export_to_markdown, extract_text, fill_form_fields, find_and_replace_text, images_to_pdf,
     insert_blank_page, insert_image_on_page, inspect_page_elements, inspect_pdf, list_bookmarks,
     list_form_fields, merge_pdfs, parse_page_ranges, preflight_audit, protect_pdf, render_page_png,
@@ -335,9 +335,10 @@ async fn cmd_add_text(
     font_size: f32,
     color: RgbColor,
     output: String,
+    font: Option<String>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        add_text_annotation(
+        pdf_core::annotate::add_text_annotation_with_font(
             &PathBuf::from(input),
             page,
             &text,
@@ -346,6 +347,7 @@ async fn cmd_add_text(
             font_size,
             color,
             &PathBuf::from(output),
+            font.as_deref().unwrap_or_default(),
         )
     })
     .await
@@ -798,9 +800,10 @@ async fn cmd_edit_text_block(
     new_color: Option<RgbColor>,
     bold: bool,
     output: String,
+    font: Option<String>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        edit_text_block_in_place(
+        pdf_core::edit_in_place::edit_text_block_in_place_with_font(
             &PathBuf::from(input),
             page,
             op_index,
@@ -811,6 +814,7 @@ async fn cmd_edit_text_block(
             new_color,
             bold,
             &PathBuf::from(output),
+            font.as_deref().unwrap_or_default(),
         )
     })
     .await
@@ -904,8 +908,30 @@ async fn cmd_create_sample_pdf() -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn expand_workspace(window: tauri::WebviewWindow) {
+    if STARTED.swap(true, Ordering::AcqRel) { return; }
+    let (width, height) = window.current_monitor().ok().flatten().map(|monitor| {
+        let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        ((size.width * 0.9).clamp(640., 1380.), (size.height * 0.86).clamp(450., 890.))
+    }).unwrap_or((1100., 700.));
+    let _ = window.set_decorations(true);
+    let _ = window.set_resizable(true);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(width.min(900.), height.min(580.))));
+    let _ = window.center();
+}
+
 #[tauri::command]
 fn cmd_ui_ready(window: tauri::WebviewWindow, english: bool) {
+    if !STARTED.load(Ordering::Acquire) {
+        let splash = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            expand_workspace(splash);
+        });
+    }
     let _ = window.set_title(if english { "RAINY PDF · EN" } else { "RAINY PDF · MN" });
 }
 
@@ -924,6 +950,12 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    expand_workspace(window);
+                });
+            }
             let show_item = MenuItem::with_id(app, "show", "RAINY PDF нээх", true, None::<&str>)?;
             let open_item = MenuItem::with_id(app, "open_pdf", "PDF нээх…", true, None::<&str>)?;
             let combine_item =
@@ -1018,6 +1050,7 @@ pub fn run() {
             cmd_save_organized,
             cmd_compress_pdf,
             cmd_stamp_signature,
+            cmd_font_families,
             cmd_add_text,
             cmd_add_highlight,
             cmd_add_redact,
