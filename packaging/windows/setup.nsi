@@ -10,57 +10,67 @@ UninstallCaption "RAINY PDF устгах"
 OutFile "..\..\dist-windows\RAINY-PDF-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\RainyPDF"
 RequestExecutionLevel user
-Icon "${ICON}"
-UninstallIcon "${ICON}"
-SetCompressor /SOLID lzma
-BrandingText "RAINY PDF  1.1.3  ·  Windows x64"
+SetCompressor zlib
+VIProductVersion "1.2.0.0"
+VIAddVersionKey "ProductName" "RAINY PDF"
+VIAddVersionKey "FileDescription" "RAINY PDF • Windows x64"
+VIAddVersionKey "FileVersion" "1.2.0"
+VIAddVersionKey "LegalCopyright" "© RAINY"
+BrandingText "RAINY   /   PDF     •     1.2.0"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-MiscButtonText "Буцах" "Үргэлжлүүлэх" "Цуцлах" "Хаах"
-InstallButtonText "Суулгах"
-UninstallButtonText "Устгах"
-CompletedText "Амжилттай дууслаа"
-SetFont "Segoe UI" 9
-Page custom Welcome WelcomeLeave
-Page instfiles
-Page custom Finish FinishLeave
-UninstPage custom un.Confirm
-UninstPage instfiles
-Var Shortcut
-Var Launch
-Var IconHandle
-Var Logo
-Var ChooseShortcut
+!include "MUI2.nsh"
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "..\..\apps\desktop\src-tauri\icons\header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\..\apps\desktop\src-tauri\icons\sidebar.bmp"
+!define MUI_TEXTCOLOR "132949"
+!define MUI_BGCOLOR "FFFFFF"
+!define MUI_WELCOMEPAGE_TITLE "RAINY PDF"
+!define MUI_WELCOMEPAGE_TEXT "PDF унших, засах, нэгтгэх хэрэгслүүд.$\r$\nМонгол болон англи хэлээр ажиллана.$\r$\n$\r$\nӨмнөх хувилбарыг хаагаад үргэлжлүүлнэ үү. Шаардлагатай бол Microsoft WebView2-г суулгана.$\r$\n$\r$\nСуулгах хавтас$\r$\n$INSTDIR"
+!define MUI_WELCOMEPAGE_BUTTON "Суулгах"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW Localize
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_HEADER_TEXT "RAINY PDF суулгаж байна"
+!define MUI_PAGE_HEADER_SUBTEXT "Суулгаж дуустал түр хүлээнэ үү."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW Localize
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "Суулгаж дууслаа"
+!define MUI_FINISHPAGE_TEXT "RAINY PDF ашиглахад бэлэн боллоо.$\r$\n$\r$\nХэлээ MN / EN цэснээс сонгоорой."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\rainypdf.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "RAINY PDF нээх"
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Дэлгэц дээр товчлол үүсгэх"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopLink
+!define MUI_FINISHPAGE_BUTTON "Дуусгах"
+!insertmacro MUI_PAGE_FINISH
+!define MUI_PAGE_HEADER_TEXT "RAINY PDF устгах"
+!define MUI_PAGE_HEADER_SUBTEXT "Таны PDF баримтууд хэвээр үлдэнэ."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Програмыг хаагаад устгах товчийг дарна уу."
+!define MUI_UNCONFIRMPAGE_TEXT_LOCATION "Устгах хавтас"
+!insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_PAGE_HEADER_TEXT "RAINY PDF устгаж байна"
+!define MUI_PAGE_HEADER_SUBTEXT "Түр хүлээнэ үү."
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+Function Localize
+  GetDlgItem $0 $HWNDPARENT 2
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Цуцлах"
+  GetDlgItem $0 $HWNDPARENT 3
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Буцах"
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Суулгах"
+FunctionEnd
+Function DesktopLink
+  CreateShortcut "$DESKTOP\RAINY PDF.lnk" "$INSTDIR\rainypdf.exe"
+FunctionEnd
 Function .onInit
-  StrCpy $ChooseShortcut 1
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "Windows x64 үйлдлийн систем шаардлагатай." /SD IDOK
     Abort
   ${EndIf}
-FunctionEnd
-
-Function Welcome
-  nsDialogs::Create 1018
-  Pop $0
-  InitPluginsDir
-  File /oname=$PLUGINSDIR\rain.ico "${ICON}"
-  ${NSD_CreateIcon} 0 0 28u 28u ""
-  Pop $Logo
-  ${NSD_SetIcon} $Logo "$PLUGINSDIR\rain.ico" $IconHandle
-  ${NSD_CreateLabel} 36u 3u 80% 28u "RAINY PDF-ийг компьютертээ суулгана уу."
-  Pop $0
-  ${NSD_CreateLabel} 0 34u 100% 34u "PDF файлыг унших, засах, нэгтгэх, шахах, гарын үсэг зурах боломжтой. Шаардлагатай бол Microsoft Edge WebView2-г давхар суулгана."
-  Pop $0
-  ${NSD_CreateLabel} 0 70u 100% 29u "Суулгах хавтас$\r$\n$INSTDIR"
-  Pop $0
-  ${NSD_CreateCheckbox} 0 104u 100% 20u "Дэлгэц дээр товчлол үүсгэх"
-  Pop $Shortcut
-  ${NSD_Check} $Shortcut
-  nsDialogs::Show
-FunctionEnd
-Function WelcomeLeave
-  ${NSD_GetState} $Shortcut $ChooseShortcut
-  ${NSD_FreeIcon} $IconHandle
 FunctionEnd
 
 Section
@@ -74,7 +84,9 @@ Section
   ${OrIf} $0 == "0.0.0.0"
     InitPluginsDir
     DetailPrint "Microsoft Edge WebView2 суулгаж байна…"
+    SetCompress off
     File /oname=$PLUGINSDIR\WebView2.exe "..\..\target\WebView2.exe"
+    SetCompress auto
     ExecWait '"$PLUGINSDIR\WebView2.exe" /silent /install' $1
     ${If} $1 != 0
       MessageBox MB_OK|MB_ICONSTOP "WebView2 суулгаж чадсангүй. Алдааны код $1" /SD IDOK
@@ -88,45 +100,16 @@ Section
   File /oname=FONT-LICENSE.txt "..\..\crates\pdf-core\fonts\LICENSE.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\RAINY PDF.lnk" "$INSTDIR\rainypdf.exe"
-  ${If} $ChooseShortcut == 1
-    CreateShortcut "$DESKTOP\RAINY PDF.lnk" "$INSTDIR\rainypdf.exe"
-  ${EndIf}
+  IfSilent 0 +2
+    Call DesktopLink
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "RAINY PDF"
   WriteRegStr HKCU "${UNKEY}" "Publisher" "RAINY PDF"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.1.3"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "1.2.0"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\rainypdf.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Classes\RainyPDF.Document\shell\open\command" "" '"$INSTDIR\rainypdf.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\.pdf\OpenWithProgids" "RainyPDF.Document" ""
 SectionEnd
-
-Function Finish
-  nsDialogs::Create 1018
-  Pop $0
-  ${NSD_CreateLabel} 0 20u 100% 36u "RAINY PDF амжилттай суулгагдлаа.$\r$\nҮндсэн хэл нь монгол. Хэлийг MN / EN цэснээс солино."
-  Pop $0
-  ${NSD_CreateCheckbox} 0 70u 100% 16u "RAINY PDF-ийг одоо нээх"
-  Pop $Launch
-  ${NSD_Check} $Launch
-  nsDialogs::Show
-FunctionEnd
-
-Function FinishLeave
-  ${If} $Launch != ""
-    ${NSD_GetState} $Launch $0
-    ${If} $0 == 1
-      Exec '"$INSTDIR\rainypdf.exe"'
-    ${EndIf}
-  ${EndIf}
-FunctionEnd
-
-Function un.Confirm
-  nsDialogs::Create 1018
-  Pop $0
-  ${NSD_CreateLabel} 0 20u 100% 60u "RAINY PDF-ийг устгах уу?$\r$\n$\r$\nХувийн PDF баримтууд хэвээр үлдэнэ. Програмыг эхлээд хаана уу."
-  Pop $0
-  nsDialogs::Show
-FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext current
