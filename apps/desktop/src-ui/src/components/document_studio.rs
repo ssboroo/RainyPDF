@@ -473,6 +473,7 @@ pub fn DocumentStudio(
 
     // In-place Edit Mode state
     let (editable_content, set_editable_content) = signal::<Option<PageEditableContent>>(None);
+    let (picked,set_picked)=signal(None::<usize>);
     let (selected_text_block, set_selected_text_block) = signal::<Option<EditableTextBlock>>(None);
     let (selected_image_block, set_selected_image_block) =
         signal::<Option<EditableImageBlock>>(None);
@@ -515,6 +516,7 @@ pub fn DocumentStudio(
 
     // Helper: activate interactive quick mode
     let activate_mode = move |mode: QuickMode| {
+        set_picked.set(None);
         set_active_tool.set(match mode {
             QuickMode::EditContent | QuickMode::Text => Some(StudioToolId::Edit),
             QuickMode::Sign => Some(StudioToolId::Sign),
@@ -659,6 +661,7 @@ pub fn DocumentStudio(
             drawing_ink.set_value(false);
             set_editable_content.set(None);
         }
+        set_picked.set(None);
         let my_gen = render_gen.get_value().wrapping_add(1);
         render_gen.set_value(my_gen);
         set_loading_page.set(true);
@@ -832,6 +835,29 @@ pub fn DocumentStudio(
     };
 
     // Keyboard shortcuts scoped to DocumentStudio (cleaned up cleanly on unmount)
+    let commit_object=move |delete:bool| {
+        let Some(index)=picked.get_untracked() else{return};
+        if busy.get_untracked() || loading_page.get_untracked() {return;}
+        if dirty_order.get_untracked(){on_status.run((StatusKind::Err,"Apply page order first".into()));return;}
+        let input=tab.with_untracked(|t|t.meta.file_path.clone());
+        let page=current_source_page.get_untracked();
+        let dest=(!delete).then(|| overlay_rect.get_untracked());
+        set_busy.set(true);
+        leptos::task::spawn_local_scoped_with_cancellation(async move {
+            let result=async {
+                let output=tauri_api::create_temp_output("object").await?;
+                tauri_api::tauri_invoke_unit("cmd_change_object",&serde_json::json!({
+                    "input":input,"page":page,"index":index,"dest":dest,"output":output
+                })).await?;
+                Ok::<String,String>(output)
+            }.await;
+            match result {
+                Ok(out)=>{set_picked.set(None);on_apply_edit.run((out,if delete {"Deleted object".into()} else {"Moved or resized object".into()}));},
+                Err(e)=>on_status.run((StatusKind::Err,e))
+            }
+            set_busy.set(false);
+        });
+    };
     let key_handle =
         window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
             let tag = e
@@ -850,6 +876,14 @@ pub fn DocumentStudio(
                 return;
             }
             if typing && key != "Escape" { return; }
+            if picked.get_untracked().is_some() {
+                match key.as_str() {
+                    "Delete"|"Backspace"=>{e.prevent_default();commit_object(true);return;}
+                    "Enter"=>{e.prevent_default();commit_object(false);return;}
+                    "Escape"=>{set_picked.set(None);return;}
+                    _=>{}
+                }
+            }
             if ctrl && key.eq_ignore_ascii_case("f") {
                 e.prevent_default();
                 if let Some(el) = search_input_ref.get_untracked() {
@@ -1376,6 +1410,7 @@ pub fn DocumentStudio(
     };
 
     let on_stage_pointer_down = move |ev: leptos::ev::PointerEvent| {
+        set_picked.set(None);
         let Some(pt) = get_norm_point(ev.client_x(), ev.client_y()) else {
             return;
         };
@@ -2059,7 +2094,14 @@ pub fn DocumentStudio(
                         Ok(()) => {
                             if table { set_cells.set(vec![String::new();480]); }
                             else if mode==QuickMode::Text { set_text_draft.set(String::new()); }
-                            on_apply_edit.run((out, format!("Applied {}", mode.label())));
+                            let action=match mode{
+                                QuickMode::Sign=>"Added signature",QuickMode::Stamp=>"Added stamp",
+                                QuickMode::Text if table=>"Added table",QuickMode::Text=>"Added text",
+                                QuickMode::Draw=>"Added drawing",QuickMode::Highlight=>"Added highlight",
+                                QuickMode::InsertImage=>"Added image",QuickMode::Redact=>"Redacted area",
+                                QuickMode::Comment=>"Added note",_=>"Edited page"
+                            };
+                            on_apply_edit.run((out,format!("{action} · {page}")));
                             set_pending_sig.set(None);
                             set_pending_insert_image.set(None);
                             set_ink_strokes.set(Vec::new());
@@ -2377,6 +2419,13 @@ pub fn DocumentStudio(
                         {svg_icon(IC_REDO, 15, "currentColor")}
                     </button>
 
+                    <Show when=move || picked.get().is_some()>
+                        <div class="object-actions">
+                            <button class="btn btn-primary" on:click=move |_|commit_object(false)>"Apply"</button>
+                            <button class="btn btn-danger" on:click=move |_|commit_object(true)>"Delete"</button>
+                            <button class="btn" on:click=move |_|set_picked.set(None)>"Cancel"</button>
+                        </div>
+                    </Show>
                     <Show when=move || dirty_order.get()>
                         <button
                             type="button"
@@ -3727,6 +3776,36 @@ pub fn DocumentStudio(
                                             </div>
                                         </Show>
 
+                                        <Show when=move || quick_mode.get()==QuickMode::Select && current_rotate_delta.get()==0>
+                                            {move || editable_content.with(|c| c.as_ref().map(|p|p.objects.clone()).unwrap_or_default()).into_iter().map(|item|{
+                                                let r=item.rect;
+                                                let i=item.index;
+                                                let tip=match item.kind.as_str(){
+                                                    "Stamp"=>"Stamp","Signature"=>"Signature","Table"=>"Table",
+                                                    "Ink"=>"Drawing","Watermark"=>"Watermark","Highlight"=>"Highlight",_=>"Image"
+                                                };
+                                                view!{
+                                                    <button class="object-hit" title=tip
+                                                        style=format!("left:{}%;top:{}%;width:{}%;height:{}%;z-index:{}",100.*r.x,100.*r.y,100.*r.width,100.*r.height,if r.width*r.height>0.4{3}else{5})
+                                                        on:pointerdown=move |ev:leptos::ev::PointerEvent|{
+                                                            ev.stop_propagation();
+                                                            set_overlay_rect.set(r);set_picked.set(Some(i));
+                                                            start_overlay_drag(ev,DragKind::Move);
+                                                        }
+                                                        on:pointermove=move_overlay_drag on:pointerup=end_overlay_drag on:pointercancel=end_overlay_drag/>
+                                                }
+                                            }).collect_view()}
+                                            <Show when=move || picked.get().is_some()>
+                                                <div class="object-selected" style=move || {
+                                                    let r=overlay_rect.get();
+                                                    format!("left:{}%;top:{}%;width:{}%;height:{}%",100.*r.x,100.*r.y,100.*r.width,100.*r.height)
+                                                } on:pointerdown=move |ev|start_overlay_drag(ev,DragKind::Move)
+                                                  on:pointermove=move_overlay_drag on:pointerup=end_overlay_drag on:pointercancel=end_overlay_drag>
+                                                    <div class="resize-handle resize-handle-se" on:pointerdown=move |ev|start_overlay_drag(ev,DragKind::Resize)
+                                                        on:pointermove=move_overlay_drag on:pointerup=end_overlay_drag on:pointercancel=end_overlay_drag/>
+                                                </div>
+                                            </Show>
+                                        </Show>
                                         // Live Sticky Note pin preview
                                         <Show when=move || quick_mode.get() == QuickMode::Comment>
                                             <div

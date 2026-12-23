@@ -1095,6 +1095,7 @@ pub fn run() {
             cmd_font_families,
             cmd_add_text,
             cmd_add_grid,
+            cmd_change_object,
             cmd_add_highlight,
             cmd_add_redact,
             cmd_add_stamp,
@@ -1155,5 +1156,12 @@ pub fn run() {
 async fn cmd_add_grid(input:String,page:u32,rect:NormalizedRect,cols:usize,cells:Vec<String>,size:f32,font:String,output:String)->Result<(),String>{
     tauri::async_runtime::spawn_blocking(move || {
         pdf_core::annotate::add_grid(&PathBuf::from(input),page,rect,cols,cells,size,&font,&PathBuf::from(output))
+    }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+async fn cmd_change_object(input:String,page:u32,index:usize,dest:Option<NormalizedRect>,output:String)->Result<(),String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        pdf_core::edit_in_place::change_object(&PathBuf::from(input),page,index,dest,&PathBuf::from(output))
     }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }

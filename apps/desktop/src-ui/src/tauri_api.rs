@@ -221,7 +221,14 @@ pub struct EditableImageBlock {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageObject {
+    pub index:usize,
+    pub kind:String,
+    pub rect:NormalizedRect,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PageEditableContent {
+    pub objects:Vec<PageObject>,
     pub page_number: u32,
     #[serde(default)]
     pub page_width_pt: f32,

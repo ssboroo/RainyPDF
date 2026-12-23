@@ -3222,3 +3222,19 @@ html[data-ready] #rainy-splash { animation: rainy-exit .14s ease .96s forwards; 
 .width-grip {position:absolute;right:-6px;top:50%;transform:translateY(-50%);background:#126aff;border:2px solid white;width:12px;height:24px;border-radius:8px;cursor:ew-resize;touch-action:none;padding:0}
 .text-drag:not(.type-box) {line-height:1.2}
 #rainy-type {overflow-wrap:anywhere;white-space:pre-wrap}
+.object-hit,.object-selected{position:absolute;background:transparent;border:0;cursor:move;touch-action:none;padding:0}
+.object-hit:hover{outline:1.5px dashed #1165ff;background:#1066ff0c}
+.object-selected{outline:2px solid #0760ff;background:#1671ff1a;z-index:14}
+.object-selected .resize-handle,.live-grid .resize-handle{width:16px;height:16px;z-index:15}
+.object-actions{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);padding:9px;display:flex;gap:8px;background:var(--bg-panel);border-radius:12px;box-shadow:0 5px 32px #10255440;z-index:100}
+.history-panel {position:fixed;top:54px;right:14px;width:min(334px,90vw);background:var(--bg-panel);color:var(--text);z-index:1000;border:1px solid var(--border);border-radius:15px;box-shadow:0 16px 54px #101e4040;overflow:hidden}
+.history-heading,.history-bottom {display:flex;align-items:center;justify-content:space-between;padding:12px 14px;gap:8px}
+.history-list {max-height:56vh;overflow:auto;border-block:1px solid var(--border)}
+.history-list button {display:flex;align-items:center;gap:10px;text-align:left;font-size:13px;width:100%;padding:11px;border:0;background:transparent;cursor:pointer;color:inherit}
+.history-list button:hover {background:#317bff22}
+.history-list button span:first-child {opacity:.7;font-size:12px}
+.history-list small {margin-left:auto}
+.history-list .history-now {color:white;background:#135ce7}
+.history-list .history-now:hover {background:#084fc7}
+.history-next {opacity:.55}
+.history-bottom button{flex:1}

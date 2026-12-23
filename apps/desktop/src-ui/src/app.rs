@@ -321,6 +321,8 @@ pub fn App() -> impl IntoView {
                     );
                     let new_tab = OpenTab {
                         id: tab_id.clone(),
+                        saved_snapshot:meta.file_path.clone(),
+                        history:vec![if lang.get_untracked()==Lang::Mn {"Эх баримт".into()}else{"Original document".into()}],
                         original_path: if is_docx {
                             effective_path
                         } else {
@@ -458,11 +460,29 @@ pub fn App() -> impl IntoView {
     let apply_edit_cb = Callback::new(move |(cur_id, new_path, label): (String, String, String)| {
         wasm_bindgen_futures::spawn_local(async move {
             match tauri_api::inspect_pdf(&new_path).await {
-                Ok(new_meta) => {
+                Ok(mut new_meta) => {
+                    let Some((previous,original))=tabs.with_untracked(|list| list.iter().find(|t|t.id==cur_id)
+                        .map(|t|(t.meta.file_path.clone(),t.original_path.clone()))) else {return};
+                    let mut snapshot=previous.clone();
+                    if previous==original {
+                        let backup=async {
+                            let copy=tauri_api::create_temp_output("original").await?;
+                            tauri_api::copy_file(&previous,&copy).await?;
+                            Ok::<String,String>(copy)
+                        }.await;
+                        match backup {
+                            Ok(path)=>snapshot=path,
+                            Err(err)=>{set_status.set(StatusMsg{kind:StatusKind::Err,text:err});return;}
+                        }
+                    }
                     set_tabs.update(|list| {
                         if let Some(tab) = list.iter_mut().find(|t| t.id == cur_id) {
-                            let prev_path = tab.meta.file_path.clone();
-                            tab.undo_stack.push(prev_path);
+                            if tab.meta.file_path!=previous {return;}
+                            if !tab.dirty {tab.saved_snapshot=snapshot.clone();}
+                            new_meta.file_name=tab.meta.file_name.clone();
+                            tab.history.truncate(tab.undo_stack.len()+1);
+                            tab.history.push(label.clone());
+                            tab.undo_stack.push(snapshot);
                             tab.redo_stack.clear();
                             tab.meta = new_meta;
                             tab.dirty = true;
@@ -481,63 +501,38 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    let undo_cb = Callback::new(move |_: ()| {
-        let cur_id = active_tab_id.get_untracked();
-        let target = tabs.with_untracked(|list| {
-            list.iter()
-                .find(|t| t.id == cur_id)
-                .and_then(|t| t.undo_stack.last().cloned())
-        });
-        let Some(prev_path) = target else {
-            return;
-        };
-        wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(meta) = tauri_api::inspect_pdf(&prev_path).await {
-                set_tabs.update(|list| {
-                    if let Some(tab) = list.iter_mut().find(|t| t.id == cur_id)
-                        && let Some(popped) = tab.undo_stack.pop()
-                    {
-                        tab.redo_stack.push(tab.meta.file_path.clone());
-                        tab.dirty = popped != tab.original_path;
-                        tab.meta = meta;
+    let (history_open,set_history_open)=signal(false);
+    let history_request=StoredValue::new(0u64);
+    let jump=Callback::new(move |step:usize|{
+        let id=active_tab_id.get_untracked();
+        let Some(t)=tabs.with_untracked(|all|all.iter().find(|t|t.id==id).cloned()) else{return};
+        let mut paths=t.undo_stack.clone();
+        paths.push(t.meta.file_path.clone());
+        paths.extend(t.redo_stack.iter().rev().cloned());
+        let Some(path)=paths.get(step).cloned() else{return};
+        let ticket=history_request.get_value().wrapping_add(1);
+        history_request.set_value(ticket);
+        wasm_bindgen_futures::spawn_local(async move{
+            let result=tauri_api::inspect_pdf(&path).await;
+            if ticket!=history_request.get_value(){return;}
+            match result {
+                Ok(mut meta)=>set_tabs.update(|all|{
+                    if let Some(tab)=all.iter_mut().find(|v|v.id==id && v.meta.file_path==t.meta.file_path){
+                        tab.undo_stack=paths[..step].to_vec();
+                        tab.redo_stack=paths[step+1..].iter().rev().cloned().collect();
+                        meta.file_name=tab.meta.file_name.clone();
+                        tab.dirty=path!=tab.saved_snapshot;
+                        tab.meta=meta;
+                        set_status.set(StatusMsg{kind:StatusKind::Ok,text:tab.history[step].clone()});
                     }
-                });
-                set_status.set(StatusMsg {
-                    kind: StatusKind::Ok,
-                    text: "Undid last edit".to_string(),
-                });
+                }),
+                Err(err)=>set_status.set(StatusMsg{kind:StatusKind::Err,text:err})
             }
         });
     });
-
-    let redo_cb = Callback::new(move |_: ()| {
-        let cur_id = active_tab_id.get_untracked();
-        let target = tabs.with_untracked(|list| {
-            list.iter()
-                .find(|t| t.id == cur_id)
-                .and_then(|t| t.redo_stack.last().cloned())
-        });
-        let Some(next_path) = target else {
-            return;
-        };
-        wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(meta) = tauri_api::inspect_pdf(&next_path).await {
-                set_tabs.update(|list| {
-                    if let Some(tab) = list.iter_mut().find(|t| t.id == cur_id)
-                        && let Some(popped) = tab.redo_stack.pop()
-                    {
-                        tab.undo_stack.push(tab.meta.file_path.clone());
-                        tab.dirty = popped != tab.original_path;
-                        tab.meta = meta;
-                    }
-                });
-                set_status.set(StatusMsg {
-                    kind: StatusKind::Ok,
-                    text: "Redid edit".to_string(),
-                });
-            }
-        });
-    });
+    let cursor=move ||tabs.with_untracked(|all|all.iter().find(|t|t.id==active_tab_id.get_untracked()).map_or(0,|t|t.undo_stack.len()));
+    let undo_cb=Callback::new(move |_:()|{if let Some(i)=cursor().checked_sub(1){jump.run(i);}});
+    let redo_cb=Callback::new(move |_:()|jump.run(cursor()+1));
 
     let save_cb = Callback::new(move |_: ()| {
         let cur_id = active_tab_id.get_untracked();
@@ -558,7 +553,7 @@ pub fn App() -> impl IntoView {
                 Ok(()) => {
                     set_tabs.update(|list| {
                         if let Some(t) = list.iter_mut().find(|t| t.id == cur_id) {
-                            t.dirty = false;
+                            t.saved_snapshot=working.clone(); t.dirty=t.meta.file_path!=working;
                         }
                     });
                     set_status.set(StatusMsg {
@@ -591,7 +586,7 @@ pub fn App() -> impl IntoView {
                         set_tabs.update(|list| {
                             if let Some(t) = list.iter_mut().find(|t| t.id == cur_id) {
                                 t.original_path = dest.clone();
-                                t.dirty = false;
+                                t.saved_snapshot=working.clone(); t.dirty=t.meta.file_path!=working;
                             }
                         });
                         set_status.set(StatusMsg {
@@ -860,6 +855,41 @@ pub fn App() -> impl IntoView {
                     </section>
                 </div>
             </Show>
+            <Show when=move ||history_open.get() && active_tab_signal.with(Option::is_some)>
+                <aside class="history-panel">
+                    <div class="history-heading">
+                        <strong>{move ||if lang.get()==Lang::Mn {"Үйлдлийн түүх"} else {"History"}}</strong>
+                        <button class="mini-btn" on:click=move |_|set_history_open.set(false)>{svg_icon(IC_X,16,"currentColor")}</button>
+                    </div>
+                    <div class="history-list">
+                        {move ||active_tab_signal.get().map(|t|{
+                            let position=t.undo_stack.len();
+                            let mut paths=t.undo_stack;
+                            paths.push(t.meta.file_path);
+                            paths.extend(t.redo_stack.into_iter().rev());
+                            let mn=lang.get()==Lang::Mn;
+                            t.history.into_iter().enumerate().map(|(i,name)|{
+                                let saved=paths.get(i)==Some(&t.saved_snapshot);
+                                view!{
+                                    <button class=if i==position {"history-now"}else if i>position {"history-next"}else{""}
+                                        on:click=move |_|jump.run(i)>
+                                        <span>{format!("{i:02}")}</span><span>{name}</span>
+                                        {saved.then(|| view!{<small>{if mn {"Хадгалсан"}else{"Saved"}}</small>})}
+                                    </button>
+                                }
+                            }).collect_view()
+                        })}
+                    </div>
+                    <div class="history-bottom">
+                        <button class="btn" disabled=move ||active_tab_signal.get().is_none_or(|t|t.undo_stack.is_empty()) on:click=move |_|undo_cb.run(())>
+                            {move ||if lang.get()==Lang::Mn{"Буцаах"}else{"Undo"}}
+                        </button>
+                        <button class="btn" disabled=move ||active_tab_signal.get().is_none_or(|t|t.redo_stack.is_empty()) on:click=move |_|redo_cb.run(())>
+                            {move ||if lang.get()==Lang::Mn{"Дахин хийх"}else{"Redo"}}
+                        </button>
+                    </div>
+                </aside>
+            </Show>
             // Top Chrome Bar (Acrobat-style multi-tab navigation)
             <header class="chrome-bar">
                 <div class="chrome-left">
@@ -931,7 +961,7 @@ pub fn App() -> impl IntoView {
                     <div class="doc-tabs">
                         <For
                             each=move || tabs.get()
-                            key=|t| t.id.clone()
+                            key=|t| (t.id.clone(),t.dirty)
                             children=move |tab| {
                                 let tid = tab.id.clone();
                                 let tid_click = tab.id.clone();
@@ -984,6 +1014,12 @@ pub fn App() -> impl IntoView {
                 </div>
 
                 <div class="chrome-right">
+                    <Show when=move ||active_tab_signal.with(Option::is_some)>
+                        <button class="chrome-btn" on:click=move |_|set_history_open.update(|v|*v=!*v)>
+                            {svg_icon(IC_CLOCK,16,"currentColor")}
+                            {move ||if lang.get()==Lang::Mn {"Түүх"}else{"History"}}
+                        </button>
+                    </Show>
                     <button
                         type="button"
                         class="chrome-btn chrome-btn-outline"

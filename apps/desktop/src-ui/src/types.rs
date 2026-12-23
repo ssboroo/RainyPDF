@@ -16,6 +16,8 @@ pub struct RecentFileEntry {
 pub struct OpenTab {
     pub id: String,
     pub original_path: String,
+    pub saved_snapshot: String,
+    pub history: Vec<String>,
     pub meta: PdfMetadata,
     pub undo_stack: Vec<String>,
     pub redo_stack: Vec<String>,
