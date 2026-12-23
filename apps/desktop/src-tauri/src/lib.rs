@@ -325,6 +325,13 @@ async fn cmd_stamp_signature(
 }
 
 #[tauri::command]
+async fn cmd_font_families() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(pdf_core::fonts::families)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn cmd_add_text(
     input: String,
