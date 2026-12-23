@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   macos:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,7 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
-          brew install trunk
+          brew list trunk >/dev/null 2>&1 || brew install trunk
           npm install --global @tauri-apps/cli@2
       - uses: Swatinem/rust-cache@v2
         with:

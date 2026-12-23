@@ -904,6 +904,11 @@ async fn cmd_create_sample_pdf() -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn cmd_ui_ready(window: tauri::WebviewWindow, english: bool) {
+    let _ = window.set_title(if english { "RAINY PDF · EN" } else { "RAINY PDF · MN" });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_args: Vec<String> = std::env::args().collect();
@@ -914,7 +919,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             show_main_window(app);
             for pdf in extract_pdf_args(&argv) {
-                let _ = app.emit("open-pdf-file", pdf);
+                let _ = app.emit("open-file", pdf);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -959,8 +964,8 @@ pub fn run() {
                         let _ = app.emit("tray-action", "images_to_pdf");
                     }
                     "quit" => {
-                        cleanup_session_temp();
-                        app.exit(0);
+                        show_main_window(app);
+                        let _ = app.emit("tray-action", "quit");
                     }
                     _ => {}
                 })
@@ -998,6 +1003,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             cmd_get_startup_files,
+            cmd_ui_ready,
             cmd_toggle_fullscreen,
             cmd_update_metadata,
             cmd_quit_app,
@@ -1047,6 +1053,24 @@ pub fn run() {
             cmd_docx_to_pdf,
             cmd_create_sample_pdf,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running RAINY PDF desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building RAINY PDF")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            match _event {
+                tauri::RunEvent::Reopen { .. } => show_main_window(_app),
+                tauri::RunEvent::Opened { urls } => {
+                    show_main_window(_app);
+                    for url in urls {
+                        if let Ok(path) = url.to_file_path() {
+                            let file = path.to_string_lossy().into_owned();
+                            if file.to_lowercase().ends_with(".pdf") {
+                                let _ = _app.emit("open-file", file);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
 }

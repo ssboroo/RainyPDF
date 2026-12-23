@@ -11,23 +11,42 @@ extern "C" {
     fn transformCallback(callback: &Closure<dyn FnMut(JsValue)>, once: bool) -> u32;
 }
 
+fn localized_error(message: String) -> String {
+    if storage_get("rainypdf.lang.v1").as_deref() == Some("en") {
+        return message;
+    }
+    for (prefix, label) in [
+        ("I/O error: ", "Файл унших эсвэл бичихэд алдаа гарлаа"),
+        ("PDF structure error: ", "PDF-ийн бүтцэд алдаа байна"),
+        ("Image error: ", "Зургийг боловсруулж чадсангүй"),
+        ("Archive error: ", "Архивыг боловсруулж чадсангүй"),
+        ("PDF render error: ", "PDF хуудсыг дүрсэлж чадсангүй"),
+        ("Invalid input: ", "Оруулсан мэдээллээ шалгана уу"),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return format!("{label} ({detail})");
+        }
+    }
+    format!("Үйлдэл амжилтгүй боллоо ({message})")
+}
+
 pub async fn tauri_invoke<T: DeserializeOwned, A: Serialize>(
     cmd: &str,
     args: &A,
 ) -> Result<T, String> {
-    let js_args = serde_wasm_bindgen::to_value(args).map_err(|e| e.to_string())?;
+    let js_args = args.serialize(&serde_wasm_bindgen::Serializer::json_compatible()).map_err(|e| e.to_string())?;
     let val = invoke(cmd, js_args)
         .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))?;
+        .map_err(|e| localized_error(e.as_string().unwrap_or_else(|| format!("{e:?}"))))?;
     serde_wasm_bindgen::from_value(val).map_err(|e| e.to_string())
 }
 
 pub async fn tauri_invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), String> {
-    let js_args = serde_wasm_bindgen::to_value(args).map_err(|e| e.to_string())?;
+    let js_args = args.serialize(&serde_wasm_bindgen::Serializer::json_compatible()).map_err(|e| e.to_string())?;
     invoke(cmd, js_args)
         .await
         .map(|_| ())
-        .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+        .map_err(|e| localized_error(e.as_string().unwrap_or_else(|| format!("{e:?}"))))
 }
 
 /// Subscribe to a Tauri event (e.g. `"open-file"`, `"tray-action"`, `"tauri://drag-drop"`).

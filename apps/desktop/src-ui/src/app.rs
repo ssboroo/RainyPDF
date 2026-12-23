@@ -609,7 +609,21 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    let confirm_discard = move || {
+        web_sys::window().and_then(|w| w.confirm_with_message(
+            "Discard unsaved changes?"
+        ).ok()).unwrap_or(false)
+    };
+    let request_quit = move || {
+        if !tabs.with_untracked(|list| list.iter().any(|t| t.dirty)) || confirm_discard() {
+            wasm_bindgen_futures::spawn_local(async { let _ = tauri_api::quit_app().await; });
+        }
+    };
     let close_tab = move |id: String| {
+        if tabs.with_untracked(|list| list.iter().any(|t| t.id == id && t.dirty))
+            && !confirm_discard() {
+            return;
+        }
         set_tabs.update(|list| list.retain(|t| t.id != id));
         if active_tab_id.get_untracked() == id {
             let fallback = tabs.with_untracked(|list| {
@@ -641,6 +655,7 @@ pub fn App() -> impl IntoView {
         });
 
         listen_tauri_event("tray-action", move |payload| match payload.as_str() {
+            Some("quit") => request_quit(),
             Some("open_pdf") => open_file_dialog.run(()),
             Some("combine_pdfs") => combine_files_cb.run(()),
             Some("images_to_pdf") => images_to_pdf_cb.run(()),
@@ -725,7 +740,10 @@ pub fn App() -> impl IntoView {
                             return;
                         }
                     }
-                    if ctrl && key.eq_ignore_ascii_case("o") {
+                    if ctrl && key.eq_ignore_ascii_case("q") {
+                        e.prevent_default();
+                        request_quit();
+                    } else if ctrl && key.eq_ignore_ascii_case("o") {
                         e.prevent_default();
                         open_file_dialog.run(());
                     } else if ctrl && key.eq_ignore_ascii_case("s") {
@@ -849,7 +867,7 @@ pub fn App() -> impl IntoView {
                                 <div class="dropdown-divider" />
                                 <button type="button" style="color:var(--danger)" on:click=move |_| {
                                     set_menu_open.set(false);
-                                    wasm_bindgen_futures::spawn_local(async { let _ = tauri_api::quit_app().await; });
+                                    request_quit();
                                 }>
                                     "Quit RAINY PDF"
                                 </button>

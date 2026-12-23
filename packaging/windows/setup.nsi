@@ -49,7 +49,7 @@ Function Welcome
   ${NSD_SetIcon} $Logo "$PLUGINSDIR\rain.ico" $IconHandle
   ${NSD_CreateLabel} 36u 3u 80% 28u "RAINY PDF-ийг компьютертээ суулгана уу."
   Pop $0
-  ${NSD_CreateLabel} 0 34u 100% 34u "PDF файлыг унших, засах, нэгтгэх, шахах, гарын үсэг зурах боломжтой. Microsoft Edge WebView2 шаардлагатай."
+  ${NSD_CreateLabel} 0 34u 100% 34u "PDF файлыг унших, засах, нэгтгэх, шахах, гарын үсэг зурах боломжтой. Шаардлагатай бол Microsoft Edge WebView2-г давхар суулгана."
   Pop $0
   ${NSD_CreateLabel} 0 70u 100% 29u "Суулгах хавтас$\r$\n$INSTDIR"
   Pop $0
@@ -65,6 +65,23 @@ FunctionEnd
 
 Section
   SetShellVarContext current
+  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    InitPluginsDir
+    DetailPrint "Microsoft Edge WebView2 суулгаж байна…"
+    File /oname=$PLUGINSDIR\WebView2.exe "..\..\target\WebView2.exe"
+    ExecWait '"$PLUGINSDIR\WebView2.exe" /silent /install' $1
+    ${If} $1 != 0
+      MessageBox MB_OK|MB_ICONSTOP "WebView2 суулгаж чадсангүй. Алдааны код $1" /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "..\..\target\release\rainypdf.exe"
   File "..\..\LICENSE"
