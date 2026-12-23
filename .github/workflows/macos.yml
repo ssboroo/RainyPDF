@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,9 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
-          brew list trunk >/dev/null 2>&1 || brew install trunk
+          if curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-apple-darwin.tar.gz -o trunk.tar.gz &&
+          tar -xzf trunk.tar.gz -C "$HOME/.cargo/bin" trunk; then chmod +x "$HOME/.cargo/bin/trunk"; else brew install trunk; fi
+          trunk --version
           npm install --global @tauri-apps/cli@2
       - uses: Swatinem/rust-cache@v2
         with:
