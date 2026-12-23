@@ -3238,3 +3238,4 @@ html[data-ready] #rainy-splash { animation: rainy-exit .14s ease .96s forwards; 
 .history-list .history-now:hover {background:#084fc7}
 .history-next {opacity:.55}
 .history-bottom button{flex:1}
+.layer-panel{left:14px;right:auto;top:98px;white-space:normal}

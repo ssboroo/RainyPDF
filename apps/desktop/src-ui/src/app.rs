@@ -871,7 +871,7 @@ pub fn App() -> impl IntoView {
                             t.history.into_iter().enumerate().map(|(i,name)|{
                                 let saved=paths.get(i)==Some(&t.saved_snapshot);
                                 view!{
-                                    <button class=if i==position {"history-now"}else if i>position {"history-next"}else{""}
+                                    <button class={if i==position {"history-now"}else if i>position {"history-next"}else{""}}
                                         on:click=move |_|jump.run(i)>
                                         <span>{format!("{i:02}")}</span><span>{name}</span>
                                         {saved.then(|| view!{<small>{if mn {"Хадгалсан"}else{"Saved"}}</small>})}

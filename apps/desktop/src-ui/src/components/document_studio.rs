@@ -473,6 +473,7 @@ pub fn DocumentStudio(
 
     // In-place Edit Mode state
     let (editable_content, set_editable_content) = signal::<Option<PageEditableContent>>(None);
+    let (layers,set_layers)=signal(false);
     let (picked,set_picked)=signal(None::<usize>);
     let (selected_text_block, set_selected_text_block) = signal::<Option<EditableTextBlock>>(None);
     let (selected_image_block, set_selected_image_block) =
@@ -517,6 +518,7 @@ pub fn DocumentStudio(
     // Helper: activate interactive quick mode
     let activate_mode = move |mode: QuickMode| {
         set_picked.set(None);
+        set_layers.set(false);
         set_active_tool.set(match mode {
             QuickMode::EditContent | QuickMode::Text => Some(StudioToolId::Edit),
             QuickMode::Sign => Some(StudioToolId::Sign),
@@ -2323,6 +2325,34 @@ pub fn DocumentStudio(
             // 1. Secondary Sub-Nav Bar (Document Studio Top Bar + Undo/Redo/Save/Print)
             <div class="studio-subbar" attr:data-pending-edit=move || (has_draft.get() || dirty_order.get() || selected_text_block.with(|b|b.as_ref().is_some_and(|v|v.text!=edit_block_value.get())) || move_to.get().is_some() && selected_text_block.with(Option::is_some)).to_string()>
                 <div class="subbar-tabs">
+                    <button class="subbar-tab" on:click=move |_|{
+                        let next=!layers.get_untracked();
+                        activate_mode(QuickMode::Select);
+                        set_layers.set(next);
+                    }>"Objects"</button>
+                    <Show when=move || layers.get()>
+                        <aside class="history-panel layer-panel">
+                            <div class="history-heading"><strong>"Page objects"</strong>
+                                <button class="mini-btn" on:click=move |_|set_layers.set(false)>"×"</button>
+                            </div>
+                            <div class="history-list">
+                                {move || editable_content.with(|c|c.as_ref().map(|p|p.objects.clone()).unwrap_or_default())
+                                    .into_iter().rev().enumerate().map(|(n,item)|{
+                                        let idx=item.index;
+                                        let rect=item.rect;
+                                        let label=match item.kind.as_str(){
+                                            "Stamp"=>"Stamp object","Signature"=>"Signature object","Table"=>"Table object",
+                                            "Ink"=>"Ink object","Note"=>"Note object","Shape"=>"Vector shape",
+                                            "Watermark"=>"Watermark object","Highlight"=>"Highlight object",_=>"Image object"
+                                        };
+                                        view!{<button class=move || {if picked.get()==Some(idx){"history-now"}else{""}}
+                                          on:click=move |_|{set_overlay_rect.set(rect);set_picked.set(Some(idx));}>
+                                          {format!("{}  {}",n+1,label)}</button>}
+                                    }).collect_view()}
+                                <button on:click=move |_|activate_mode(QuickMode::EditContent)>"Edit text and images"</button>
+                            </div>
+                        </aside>
+                    </Show>
                     <button
                         type="button"
                         class=move || if left_open.get() && active_tool.get().is_none() { "subbar-tab active" } else { "subbar-tab" }
@@ -3777,10 +3807,11 @@ pub fn DocumentStudio(
                                         </Show>
 
                                         <Show when=move || quick_mode.get()==QuickMode::Select && current_rotate_delta.get()==0>
-                                            {move || editable_content.with(|c| c.as_ref().map(|p|p.objects.clone()).unwrap_or_default()).into_iter().map(|item|{
+                                            {move || editable_content.with(|c| c.as_ref().map(|p|p.objects.clone()).unwrap_or_default()).into_iter().filter(|item|layers.get() || (item.kind!="Shape" && item.rect.width*item.rect.height<0.65)).map(|item|{
                                                 let r=item.rect;
                                                 let i=item.index;
                                                 let tip=match item.kind.as_str(){
+                                                    "Note"=>"Note object","Shape"=>"Vector shape",
                                                     "Stamp"=>"Stamp","Signature"=>"Signature","Table"=>"Table",
                                                     "Ink"=>"Drawing","Watermark"=>"Watermark","Highlight"=>"Highlight",_=>"Image"
                                                 };

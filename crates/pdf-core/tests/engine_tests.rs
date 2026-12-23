@@ -1245,3 +1245,24 @@ fn select_move_resize_delete_stamp_after_reopen() {
     assert!(stamp(&d).is_none());
     assert_eq!(render_page_png(&a,1,1.).unwrap().png_bytes,render_page_png(&d,1,1.).unwrap().png_bytes);
 }
+
+#[test]
+fn move_grid_and_delete_note() {
+    let dir=temp_dir("object_grid");
+    let a=dir.join("a.pdf");
+    let b=dir.join("b.pdf");
+    let c=dir.join("c.pdf");
+    let d=dir.join("d.pdf");
+    let e=dir.join("e.pdf");
+    create_sample_pdf(&a,1).unwrap();
+    let mut r=NormalizedRect{x:0.1,y:0.4,width:0.5,height:0.2};
+    pdf_core::annotate::add_grid(&a,1,r,2,vec!["Нэг".into(),"Хоёр".into()],12.,"RAINY Sans",&b).unwrap();
+    let get=|p:&std::path::Path,kind:&str|inspect_page_elements(p,1).unwrap().objects.into_iter().find(|o|o.kind==kind);
+    r.y=0.67;
+    pdf_core::edit_in_place::change_object(&b,1,get(&b,"Table").unwrap().index,Some(r),&c).unwrap();
+    assert!((get(&c,"Table").unwrap().rect.y-r.y).abs()<0.002);
+    add_sticky_note(&c,1,"Note","RAINY",0.2,0.16,&d).unwrap();
+    pdf_core::edit_in_place::change_object(&d,1,get(&d,"Note").unwrap().index,None,&e).unwrap();
+    assert!(get(&e,"Note").is_none());
+    assert!(extract_text(&e,Some(&[1])).unwrap().contains("Хоёр"));
+}

@@ -914,7 +914,10 @@ fn inspect_page_internal(
     let mut image_blocks: Vec<EditableImageBlock> = Vec::new();
 
     for (idx, op) in content.operations.iter().enumerate() {
-        if matches!(op.operator.as_str(),"q"|"BDC") && let Some(item)=object_at(&content.operations,idx,gs.ctm,vb,rotation){objects.push(item);}
+        if matches!(op.operator.as_str(),"q"|"BDC"|"re"|"m")
+            && objects.last().is_none_or(|p:&PageObject| p.end<=idx)
+            && (idx==0 || !matches!(content.operations[idx-1].operator.as_str(),"m"|"l"|"re"|"h"|"c"|"v"|"y"))
+            && let Some(item)=object_at(&content.operations,idx,gs.ctm,vb,rotation){objects.push(item);}
         match op.operator.as_str() {
             "q" => gs_stack.push(gs.clone()),
             "Q" => {
@@ -1780,6 +1783,30 @@ fn object_at(ops:&[Operation], index:usize, matrix:[f32;6], vb:[f32;4], rot:i32)
         let end=tail.iter().position(|o|o.operator=="EMC")?;
         if end<2 || tail[end-1].operator!="Q"{return None;}
         ("Table",end+1,num_from_obj(b.first()?)?,num_from_obj(b.get(1)?)?,num_from_obj(b.get(2)?)?,num_from_obj(b.get(3)?)?)
+    } else if matches(&["q","rg","re","f","RG","w","re","S","BT","rg","Tf","Td","Tj","ET","Q"]) {
+        ("Note",15,n(2,0)?,n(2,1)?,n(2,0)?+n(2,2)?,n(2,1)?+n(2,3)?)
+    } else if matches(&["re"]) && matches!(tail.get(1)?.operator.as_str(),"S"|"f"|"f*"|"B"|"B*") {
+        let (x,y)=(n(0,0)?,n(0,1)?);
+        ("Shape",2,x,y,x+n(0,2)?,y+n(0,3)?)
+    } else if matches(&["m"]) {
+        let mut left=n(0,0)?;
+        let mut right=left;
+        let mut low=n(0,1)?;
+        let mut high=low;
+        let mut len=0;
+        for (i,op) in tail.iter().take(4096).enumerate() {
+            match op.operator.as_str(){
+                "S"|"s"|"f"|"f*"|"B"|"B*"|"b"|"b*"=>{len=i+1;break;},
+                "h"=>continue,
+                "l"|"m"|"c"|"v"|"y"=>for j in (0..op.operands.len()).step_by(2){
+                    let (x,y)=(n(i,j)?,n(i,j+1)?);
+                    left=left.min(x);right=right.max(x);low=low.min(y);high=high.max(y);
+                },
+                _=>return None,
+            }
+        }
+        if len==0{return None;}
+        ("Shape",len,left-0.5,low-0.5,right+0.5,high+0.5)
     } else {return None};
     let (x0,y0)=mat_point(matrix,left,low);
     let (x1,y1)=mat_point(matrix,right,high);
@@ -1794,6 +1821,27 @@ pub fn change_object(input:&Path,page:u32,index:usize,dest:Option<crate::Normali
     let id=*pages.get(&page).ok_or(PdfError::PageOutOfRange{page,total:pages.len() as u32})?;
     let (info,_)=inspect_page_internal(&doc,id,page)?;
     let item=info.objects.iter().find(|v|v.index==index).ok_or_else(||PdfError::InvalidInput("Object has changed".into()))?;
+    if item.kind=="Note" {
+        let (w,h)=crate::placement::size(&doc,id);
+        let box_for=|r:crate::NormalizedRect|crate::placement::rect(&doc,id,r.x*w,(1.-r.y-r.height)*h,r.width*w,r.height*h);
+        let prior=box_for(item.rect);
+        let next=dest.map(box_for);
+        let mut refs=doc.get_object(id)?.as_dict()?.get(b"Annots").ok()
+            .and_then(|v|doc.dereference(v).ok()?.1.as_array().ok()).cloned().unwrap_or_default();
+        if let Some(pos)=refs.iter().position(|v|{
+            let Ok((_,Object::Dictionary(d)))=doc.dereference(v) else{return false};
+            if d.get(b"Subtype").and_then(Object::as_name).ok()!=Some(b"Text"){return false;}
+            d.get(b"Rect").and_then(Object::as_array).is_ok_and(|a|a.len()==4 && a.iter().zip(&prior).all(|(a,b)|
+                (num_from_obj(a).unwrap_or(-100.)-num_from_obj(b).unwrap_or(-200.)).abs()<0.3))
+        }) {
+            if let Some(rect)=next {
+                let mut note=doc.dereference(&refs[pos])?.1.as_dict()?.clone();
+                note.set("Rect",rect);
+                refs[pos]=Object::Reference(doc.add_object(note));
+            }else{refs.remove(pos);}
+            doc.get_object_mut(id)?.as_dict_mut()?.set("Annots",Object::Array(refs));
+        }
+    }
     let mut content=doc.get_and_decode_page_content(id)?;
     let ops=&mut content.operations;
     if let Some(r)=dest {
