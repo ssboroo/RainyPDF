@@ -1,0 +1,31 @@
+name: Publish verified Windows offline installer
+on:
+  push:
+    branches: [build/rainy-windows-x64]
+    paths: ['.github/workflows/publish-offline-122.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ssboroo/RainyPDF
+    steps:
+      - name: Verify original artifact and publish direct download
+        run: |
+          set -eu
+          sha=e43c61080a27b40663d2066696d0e063231cb48e
+          name=RAINY-PDF-1.2.2-Offline-Setup-x64.exe
+          tag=v1.2.2-offline
+          id=$(gh api "repos/$GH_REPO/actions/artifacts?name=RAINY-PDF-Windows-x64&per_page=100" --jq ".artifacts[]|select(.workflow_run.head_sha==\"$sha\" and .expired==false)|.id" | head -1)
+          test -n "$id"
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > original.zip
+          unzip -p original.zip "*$name" > "$name"
+          echo "9f4330cd7829550842656efc63aedb52289fa706251eb4271d75e681c71f39c9  $name" | sha256sum -c
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "$name" --target "$sha" --latest=false --title 'RAINY PDF 1.2.2 · Windows Offline' --notes 'Windows 10 / 11 x64 · WebView2 included. SHA-256 9f4330cd7829550842656efc63aedb52289fa706251eb4271d75e681c71f39c9'
+          fi
+          curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/$tag/$name" | cmp "$name" -
