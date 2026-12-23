@@ -1,0 +1,48 @@
+name: Check launch screen and About
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/rainy-windows-x64]
+    paths: ['.github/workflows/launch-preview.yml','apps/desktop/src-ui/index.html','apps/desktop/src-ui/styles.css']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check contact panels at desktop resolution
+        working-directory: apps/desktop/src-ui
+        run: |
+          python -m pip install playwright
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import base64, shutil
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+              page = browser.new_page(viewport={"width":1380,"height":890})
+              icon = base64.b64encode(Path("public/logo.png").read_bytes()).decode()
+              page.set_content(Path("index.html").read_text().replace("/logo.png","data:image/png;base64,"+icon))
+              page.add_style_tag(content=Path("styles.css").read_text())
+              for name in ["rainy-splash","rainy-about"]:
+                  if name == "rainy-about":
+                      page.evaluate('document.documentElement.dataset.ready="true"')
+                      page.wait_for_selector("#rainy-splash", state="hidden", timeout=5000)
+                      page.evaluate('document.querySelector("dialog").showModal()')
+                  el = page.locator("#"+name)
+                  assert el.is_visible()
+                  for lang, label in [("en","Developed by"),("mn","Хөгжүүлсэн")]:
+                      page.evaluate("(l)=>document.documentElement.lang=l",lang)
+                      assert all(k in el.inner_text() for k in [label,"RAINY","business@rainy.studio","@boroobro","90220101"])
+                  el.screenshot(path=name+".png")
+              page.keyboard.press("Escape")
+              assert not page.locator("dialog").is_visible()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-PDF-UI
+          path: apps/desktop/src-ui/rainy-*.png
