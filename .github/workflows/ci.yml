@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  # Re-enable push/pull_request triggers once GitHub Actions billing is active:
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-core-and-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (pdf-core + cli)
+        run: cargo clippy -p pdf-core -p paperbat-cli --all-targets -- -D warnings
+      - name: Test (pdf-core + cli)
+        run: cargo test -p pdf-core -p paperbat-cli
+
+  rust-wasm-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-ui
+      - name: Check Leptos WASM UI
+        working-directory: apps/desktop/src-ui
+        run: cargo check --target wasm32-unknown-unknown
