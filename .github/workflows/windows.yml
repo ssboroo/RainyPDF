@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [build/rainy-windows-x64]
+    paths: ['apps/**', 'crates/**', 'Cargo.toml', 'packaging/windows/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
@@ -31,7 +32,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path 'C:/Program Files (x86)/NSIS/makensis.exe')) { choco install nsis -y --no-progress }
       - name: Build desktop
-        working-directory: apps/desktop/src-tauri
+        working-directory: apps/desktop
         run: tauri build --no-bundle
       - name: Package and test
         run: ./packaging/windows/build.ps1

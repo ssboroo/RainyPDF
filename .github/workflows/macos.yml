@@ -1,0 +1,35 @@
+name: RAINY PDF macOS Universal
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/rainy-windows-x64]
+    paths: ['apps/**', 'crates/**', 'Cargo.toml', 'packaging/macos/**', '.github/workflows/macos.yml']
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Rust and build tools
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
+          brew install trunk
+          npm install --global @tauri-apps/cli@2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-ui
+      - name: Build, launch and verify universal DMG
+        run: bash packaging/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-PDF-macOS-Universal
+          path: dist-macos/*
+          if-no-files-found: error
