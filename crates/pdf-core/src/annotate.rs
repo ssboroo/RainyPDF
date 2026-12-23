@@ -798,6 +798,10 @@ pub fn add_grid(input:&Path, page:u32, rect:NormalizedRect, cols:usize,
     let (cw,ch)=(rect.width*w/cols as f32,rect.height*h/rows as f32);
     let mut layer=crate::placement::new_layer();
     let ops=&mut layer.operations;
+    ops.push(Operation::new("BDC",vec![Object::Name(b"RainyTable".to_vec()),Object::Dictionary(dictionary!{
+        "Box"=>vec![x.into(),(y-rect.height*h).into(),(x+rect.width*w).into(),y.into()]
+    })]));
+    ops.push(Operation::new("q",vec![]));
     ops.push(Operation::new("w",vec![0.65.into()]));
     for i in 0..=rows {
         let py=y-i as f32*ch;
@@ -826,6 +830,8 @@ pub fn add_grid(input:&Path, page:u32, rect:NormalizedRect, cols:usize,
             ops.push(Operation::new("ET",vec![]));
         }
     }
+    ops.push(Operation::new("Q",vec![]));
+    ops.push(Operation::new("EMC",vec![]));
     crate::placement::append(&mut doc,id,layer.encode()?)?;
     crate::save_doc_atomic(&mut doc,output)?;
     Ok(())

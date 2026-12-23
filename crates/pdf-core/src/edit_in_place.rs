@@ -50,6 +50,7 @@ pub struct EditableImageBlock {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PageEditableContent {
+    pub objects:Vec<PageObject>,
     pub page_number: u32,
     pub page_width_pt: f32,
     pub page_height_pt: f32,
@@ -909,9 +910,11 @@ fn inspect_page_internal(
     let default_metrics = FontMetrics::default();
 
     let mut raw_runs: Vec<RawTextRun> = Vec::new();
+    let mut objects=Vec::new();
     let mut image_blocks: Vec<EditableImageBlock> = Vec::new();
 
     for (idx, op) in content.operations.iter().enumerate() {
+        if matches!(op.operator.as_str(),"q"|"BDC") && let Some(item)=object_at(&content.operations,idx,gs.ctm,vb,rotation){objects.push(item);}
         match op.operator.as_str() {
             "q" => gs_stack.push(gs.clone()),
             "Q" => {
@@ -1117,6 +1120,9 @@ fn inspect_page_internal(
                             vb,
                             rotation,
                         );
+                        objects.push(PageObject{index:idx,end:idx+1,matrix:gs.ctm,
+                            kind:if xname.starts_with("Sig") {"Signature".into()}else{"Image".into()},
+                            rect:crate::NormalizedRect{x:nx,y:ny,width:nw,height:nh}});
                         image_blocks.push(EditableImageBlock {
                             op_index: idx,
                             xobject_name: xname,
@@ -1291,6 +1297,7 @@ fn inspect_page_internal(
 
     Ok((
         PageEditableContent {
+            objects,
             page_number: page_1based,
             page_width_pt: page_w,
             page_height_pt: page_h,
@@ -1713,5 +1720,99 @@ pub fn delete_pdf_image(
     doc.prune_objects();
 
     crate::save_doc_atomic(&mut doc, output)?;
+    Ok(())
+}
+
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct PageObject {
+    pub index:usize,
+    pub kind:String,
+    pub rect:crate::NormalizedRect,
+    #[serde(skip)]
+    end:usize,
+    #[serde(skip)]
+    matrix:[f32;6],
+}
+
+fn object_at(ops:&[Operation], index:usize, matrix:[f32;6], vb:[f32;4], rot:i32)->Option<PageObject>{
+    let tail=ops.get(index..)?;
+    let matches=|keys:&[&str]|tail.len()>=keys.len() && tail.iter().zip(keys).all(|(o,k)|o.operator==*k);
+    let n=|i:usize,j:usize|num_from_obj(tail.get(i)?.operands.get(j)?);
+    let (kind,len,left,low,right,high)=if matches(&["q","cm","q","gs","rg","m","l","c","l","c"]) {
+        // Recognize the vector border and subtitle used even by pre-1.2.2 stamps.
+        let mut depth=0;
+        let mut end=0;
+        let mut brand=false;
+        for (i,o) in tail.iter().take(1024).enumerate(){
+            match o.operator.as_str(){
+                "q"=>depth+=1,
+                "Q"=>{depth-=1;if depth==0{end=i+1;break;}},
+                "Tj"=>if let Some(Object::String(v,_))=o.operands.first(){brand |= v==b"RAINY PDF";},
+                _=>{}
+            }
+        }
+        if !brand || end==0{return None;}
+        let (cx,cy)=(n(1,4)?,n(1,5)?);
+        let hw=(n(7,2)?.abs()+1.5)*n(1,0)?.abs();
+        let hh=(n(5,1)?.abs()+1.5)*n(1,3)?.abs();
+        ("Stamp",end,cx-hw,cy-hh,cx+hw,cy+hh)
+    } else if matches(&["q","gs","rg","re","f","Q"]) {
+        let (x,y)=(n(3,0)?,n(3,1)?);
+        ("Highlight",6,x,y,x+n(3,2)?,y+n(3,3)?)
+    } else if matches(&["q","gs","BT","rg","Tf","Tm","Tj","ET","Q"]) {
+        let (x,y)=(n(5,4)?,n(5,5)?);
+        let (w,h)=if rot==90 || rot==270{(vb[3]-vb[1],vb[2]-vb[0])}else{(vb[2]-vb[0],vb[3]-vb[1])};
+        let margin=n(4,1)?*0.55;
+        ("Watermark",9,x-margin,y,w-x+margin,h-y)
+    } else if matches(&["q","RG","w","J","j","m"]) {
+        let end=tail.iter().position(|v|v.operator=="Q")?;
+        if !tail[5..end].iter().all(|o|matches!(o.operator.as_str(),"m"|"l"|"S")){return None;}
+        let mut bounds=[f32::MAX,f32::MAX,f32::MIN,f32::MIN];
+        for i in 5..end {
+            if tail[i].operator=="S" {continue;}
+            let (x,y)=(n(i,0)?,n(i,1)?);
+            bounds=[bounds[0].min(x),bounds[1].min(y),bounds[2].max(x),bounds[3].max(y)];
+        }
+        ("Ink",end+1,bounds[0]-2.,bounds[1]-2.,bounds[2]+2.,bounds[3]+2.)
+    } else if matches(&["BDC","q"]) && tail[0].operands.first()?.as_name().ok()?==b"RainyTable" {
+        let d=tail[0].operands.get(1)?.as_dict().ok()?;
+        let b=d.get(b"Box").ok()?.as_array().ok()?;
+        let end=tail.iter().position(|o|o.operator=="EMC")?;
+        if end<2 || tail[end-1].operator!="Q"{return None;}
+        ("Table",end+1,num_from_obj(b.first()?)?,num_from_obj(b.get(1)?)?,num_from_obj(b.get(2)?)?,num_from_obj(b.get(3)?)?)
+    } else {return None};
+    let (x0,y0)=mat_point(matrix,left,low);
+    let (x1,y1)=mat_point(matrix,right,high);
+    let (x,y,width,height)=pdf_rect_to_norm(x0.min(x1),y0.min(y1),x0.max(x1),y0.max(y1),vb,rot);
+    Some(PageObject{index,kind:kind.into(),rect:crate::NormalizedRect{x,y,width,height},end:index+len,matrix})
+}
+
+/// Apply a visual page transform without leaking it into any following operators.
+pub fn change_object(input:&Path,page:u32,index:usize,dest:Option<crate::NormalizedRect>,output:&Path)->Result<()> {
+    let mut doc=Document::load(input)?;
+    let pages=doc.get_pages();
+    let id=*pages.get(&page).ok_or(PdfError::PageOutOfRange{page,total:pages.len() as u32})?;
+    let (info,_)=inspect_page_internal(&doc,id,page)?;
+    let item=info.objects.iter().find(|v|v.index==index).ok_or_else(||PdfError::InvalidInput("Object has changed".into()))?;
+    let mut content=doc.get_and_decode_page_content(id)?;
+    let ops=&mut content.operations;
+    if let Some(r)=dest {
+        let old=item.rect;
+        let (w,h,m)=crate::placement::geometry(&doc,id);
+        fn inv([a,b,c,d,e,f]:[f32;6])->Result<[f32;6]> {
+            let det=a*d-b*c;
+            if det.abs()<1e-9{return Err(PdfError::InvalidInput("Invalid transform".into()));}
+            Ok([d/det,-b/det,-c/det,a/det,(c*f-d*e)/det,(b*e-a*f)/det])
+        }
+        let (sx,sy)=(r.width/old.width,r.height/old.height);
+        let delta=[sx,0.,0.,sy,(r.x-sx*old.x)*w,(1.-r.y-sy*(1.-old.y))*h];
+        let basis=mat_mul(inv(m)?,item.matrix);
+        let local=mat_mul(inv(basis)?,mat_mul(delta,basis));
+        ops.insert(item.end,Operation::new("Q",vec![]));
+        ops.insert(index,Operation::new("cm",local.into_iter().map(Object::from).collect()));
+        ops.insert(index,Operation::new("q",vec![]));
+    } else {ops.drain(index..item.end);}
+    doc.change_page_content(id,content.encode()?)?;
+    crate::save_doc_atomic(&mut doc,output)?;
     Ok(())
 }

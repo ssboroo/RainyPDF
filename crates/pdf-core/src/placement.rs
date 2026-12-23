@@ -13,7 +13,7 @@ fn inherited<'a>(doc: &'a Document, mut id: ObjectId, key: &[u8]) -> Option<&'a 
     None
 }
 
-fn geometry(doc: &Document, id: ObjectId) -> (f32, f32, [f32; 6]) {
+pub(crate) fn geometry(doc: &Document, id: ObjectId) -> (f32, f32, [f32; 6]) {
     let bounds = |key: &[u8]| -> Option<[f32; 4]> {
         let array = inherited(doc,id,key)?.as_array().ok()?;
         let n = |i:usize| match doc.dereference(array.get(i)?).ok()?.1 {

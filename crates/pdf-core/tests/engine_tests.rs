@@ -1223,3 +1223,25 @@ fn paragraph_reflow_only_replaces_selected_lines() {
     let t=extract_text(&c,Some(&[1])).unwrap();
     assert!(t.contains("Эхний мөр") && t.contains("Дараагийн мөр") && t.contains("Gamma") && !t.contains("Beta") && !t.contains("Alpha"));
 }
+
+#[test]
+fn select_move_resize_delete_stamp_after_reopen() {
+    use pdf_core::edit_in_place::change_object;
+    let dir=temp_dir("stamp_selection");
+    let a=dir.join("a.pdf");
+    let b=dir.join("b.pdf");
+    let c=dir.join("c.pdf");
+    let d=dir.join("d.pdf");
+    create_sample_pdf(&a,1).unwrap();
+    let r=NormalizedRect{x:0.14,y:0.17,width:0.3,height:0.09};
+    add_stamp(&a,1,"БАТЛАВ",r,RgbColor{r:0.,g:0.8,b:0.},&b).unwrap();
+    let stamp=|file:&std::path::Path|inspect_page_elements(file,1).unwrap().objects.into_iter().find(|s|s.kind=="Stamp");
+    let start=stamp(&b).unwrap();
+    let dest=NormalizedRect{x:0.45,y:0.68,width:0.4,height:0.12};
+    change_object(&b,1,start.index,Some(dest),&c).unwrap();
+    let moved=stamp(&c).unwrap();
+    assert!((moved.rect.x-dest.x).abs()<0.002 && (moved.rect.y-dest.y).abs()<0.002 && (moved.rect.width-dest.width).abs()<0.002);
+    change_object(&c,1,moved.index,None,&d).unwrap();
+    assert!(stamp(&d).is_none());
+    assert_eq!(render_page_png(&a,1,1.).unwrap().png_bytes,render_page_png(&d,1,1.).unwrap().png_bytes);
+}
