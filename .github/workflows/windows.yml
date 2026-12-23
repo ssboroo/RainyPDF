@@ -1,0 +1,42 @@
+name: RAINY PDF Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/rainy-windows-x64]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust and WebAssembly
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-ui
+      - name: Install build tools
+        run: |
+          Invoke-WebRequest https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-pc-windows-msvc.zip -OutFile trunk.zip
+          Expand-Archive trunk.zip "$env:USERPROFILE/.cargo/bin" -Force
+          npm install --global @tauri-apps/cli@2
+          if ($LASTEXITCODE) { exit 1 }
+          if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path 'C:/Program Files (x86)/NSIS/makensis.exe')) { choco install nsis -y --no-progress }
+      - name: Build desktop
+        working-directory: apps/desktop/src-tauri
+        run: tauri build --no-bundle
+      - name: Package and test
+        run: ./packaging/windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-PDF-Windows-x64
+          path: dist-windows/*
+          if-no-files-found: error

@@ -1,0 +1,38 @@
+param([switch]$SkipTest)
+$ErrorActionPreference = 'Stop'
+Set-Location "$PSScriptRoot/../.."
+$nsis = 'C:/Program Files (x86)/NSIS/makensis.exe'
+if (!(Test-Path $nsis)) { $nsis = (Get-Command makensis.exe).Source }
+$exe = 'target/release/rainypdf.exe'
+if (!(Test-Path $exe)) { throw "Missing desktop binary $exe" }
+New-Item -ItemType Directory -Force dist-windows | Out-Null
+& $nsis /INPUTCHARSET UTF8 packaging/windows/setup.nsi
+if ($LASTEXITCODE) { throw "NSIS failed" }
+$setup = Get-Item 'dist-windows/RAINY-PDF-Setup-x64.exe'
+if (!$SkipTest) {
+    if (!$env:GITHUB_ACTIONS) { throw 'Use -SkipTest outside a disposable runner' }
+    $dir = "$env:LOCALAPPDATA\Programs\RainyPDF"
+    if (Test-Path $dir) { throw 'Test requires a clean machine' }
+    $install = Start-Process $setup.FullName -ArgumentList '/S' -PassThru -Wait
+    if ($install.ExitCode -or !(Test-Path "$dir\rainypdf.exe")) { throw 'Install failed' }
+    if ((Get-FileHash $exe).Hash -ne (Get-FileHash "$dir\rainypdf.exe").Hash) { throw 'Binary mismatch' }
+    $app = Start-Process "$dir\rainypdf.exe" -PassThru
+    try {
+        for ($i=0; $i -lt 45; $i++) {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw 'Application exited' }
+            if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+        }
+        if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'No responsive window' }
+        Start-Sleep 5
+        if ($app.HasExited) { throw 'Application crashed' }
+    } finally {
+        if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
+    }
+    Start-Sleep 2
+    $un = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+    if ($un.ExitCode -or (Test-Path "$dir\rainypdf.exe")) { throw 'Uninstall failed' }
+}
+$hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+"$hash  $($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding ascii
