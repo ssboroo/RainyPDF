@@ -46,14 +46,14 @@ jobs:
       - name: Build desktop
         working-directory: apps/desktop
         run: tauri build --no-bundle
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: RAINY-PDF-compiled-x64
           path: target/release/rainypdf.exe
           if-no-files-found: error
       - name: Package and test
         run: ./packaging/windows/build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: RAINY-PDF-Windows-x64
           path: dist-windows/*
